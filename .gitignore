@@ -44,6 +44,9 @@ Thumbs.db
 # graphify regenerates this from the repo itself — not worth committing
 graphify-out/
 
+# Local skill invocation run-log (never commit session telemetry)
+.agents/memory/skill-runs.jsonl
+
 # Claude Code per-user/per-machine overrides (settings.json is the shared, checked-in layer)
 .claude/settings.local.json
 

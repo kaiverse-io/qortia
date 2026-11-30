@@ -29,6 +29,9 @@ than assume a host platform's identity infrastructure is present.
 
 ## System Overview
 
+Runtime view: how a request or event moves through the running system, including everything
+outside it.
+
 ```
                                   HTTP clients (agent runtime)
                                             │
@@ -64,6 +67,20 @@ than assume a host platform's identity infrastructure is present.
                   │  RLS-scoped via              │   │  (embeddings, chat/rerank,  │
                   │  tenant_transaction()        │   │   configurable model)       │
                   └───────────────────────────┘   └───────────────────────────┘
+## Component Diagram
+
+Static view: top-level components under `src/qortia/`.
+
+```
+  app ──▶ router, admin_router, eval_router, workers, config, db, logging_config, telemetry
+  router ──▶ auth, models, recall, remember, reflect, knowledge, links, entity_graph, common
+  admin_router ──▶ auth, provisioning, models, db
+  eval_router ──▶ recall, remember, reflect, config, models
+  recall ──▶ recall_helpers, recall_rerank, embeddings, embedding_cache, chat, db, models
+  remember, reflect, knowledge, links, entity_graph ──▶ embeddings, chat, db, models, common
+  workers ──▶ leader, embeddings, reflect, db, config, telemetry
+  provisioning, auth, db, embeddings, chat ──▶ config, common, telemetry
+```
 ```
 
 A third router, `qortia.admin_router` (`/v1/admin/*`, ADR-004), mounts the same way `qortia.eval_router` does — conditionally, on an env var (`QORTIA_ADMIN_TOKEN` instead of `eval_mode`) — but doesn't join the diagram above at all: it never touches the core memory pipeline or `tenant_transaction`. It goes straight from `qortia.auth.require_admin` to `qortia.provisioning` to the Postgres identity tables (`qortia_tenants`/`qortia_agents`/`qortia_api_keys`, which carry no RLS policies). See the `admin_router` section below for its own diagram.
@@ -72,7 +89,8 @@ A third router, `qortia.admin_router` (`/v1/admin/*`, ADR-004), mounts the same 
 
 Each top-level module or package directly under `src/qortia/` gets a `##`
 section below: what it's for, its public interface, what it depends on, and — if its internal
-flow isn't obvious from the name — a small ASCII diagram. `just ci-arch` only checks that the
+flow isn't obvious from the name — a small ASCII diagram of that flow (the Component Diagram
+above shows how components relate; this one shows what happens inside one). `just ci-arch` only checks that the
 section exists (mechanical coverage); it does not verify the content still matches the code. Run
 the `/arch-review` skill (`.agents/skills/arch-review/SKILL.md`) periodically, or after a PR that
 changes a documented component's behavior, to catch drift a coverage check can't.

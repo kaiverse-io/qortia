@@ -1,4 +1,4 @@
-_commit: v0.13.0
+_commit: v0.18.0
 _src_path: https://github.com/kaiverse-io/chassis.git
 author_email: ''
 author_name: kaiverse.io
@@ -7,7 +7,9 @@ description: Portable memory layer for AI agents
 enable_docker_outside_of_docker: true
 enable_release_automation: false
 github_owner: km2411
+include_security_audit: false
 include_ts: false
+include_ub_mode: false
 install_ai_coach: false
 license: Apache-2.0
 project_name: Qortia

@@ -1,3 +1,12 @@
+---
+name: example
+description: "Starter skill template. Replace or delete it, and say here when the agent should use the skill."
+metadata:
+  owner: "project"
+  last_reviewed: "2026-11-30"
+  state: "proposed"
+---
+
 # Example Skill
 
 > This is a starter skill — replace or delete it.
