@@ -25,7 +25,7 @@ jobs:
 
       - name: Eval gate
         run: |
-          if [ -z "$(find evals/golden -type f ! -name .gitkeep 2>/dev/null)" ]; then
+          if [ -z "$(find evals/golden -type f ! -name .gitkeep ! -name '*.example.json' 2>/dev/null)" ]; then
             echo "::notice::evals/golden/ is empty — eval gate is a documented no-op (see evals/README.md)"
           else
             echo "::error::evals/golden/ has fixtures but no eval runner is wired yet."

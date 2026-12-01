@@ -277,7 +277,7 @@ candidate row during search, making entity filtering O(n) per query. Write-time
 extraction is O(1) per write and makes the entity filter a cheap GIN-indexed JSONB
 containment check at recall time.
 
-spaCy `en_core_web_sm` is already loaded at platform startup (step 4 of the [platform startup sequence](../platform/02-api-contracts.md#platform-startup-sequence)) for
+spaCy `en_core_web_sm` is already loaded at platform startup (step 4 of the platform startup sequence) for
 PageIndex extraction in the knowledge ingestion pipeline. The `extract_entities`
 function is added to `qortia/knowledge.py` alongside `extract_index_fields` — same
 model instance, no new dependency, no new startup cost.
