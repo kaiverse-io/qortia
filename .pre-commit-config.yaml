@@ -1,3 +1,5 @@
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
+
 repos:
   # Secret scanning — blocks leaks before they hit the remote
   - repo: https://github.com/gitleaks/gitleaks
@@ -48,6 +50,17 @@ repos:
     hooks:
       - id: commitizen
         stages: [commit-msg]
+
+  # Block direct pushes to main/master locally (defense-in-depth for GitHub Free private repos)
+  - repo: local
+    hooks:
+      - id: no-push-main
+        name: block direct push to main/master
+        entry: bash scripts/check-no-push-main.sh
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
 
   # Dependency vulnerability scan (runs on push, not commit — slow)
   - repo: https://github.com/google/osv-scanner

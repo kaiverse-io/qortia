@@ -70,12 +70,9 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-addopts = [
-    "--import-mode=importlib",
-    "--cov=qortia",
-    "--cov-report=term-missing",
-    "--cov-fail-under=90",
-]
+addopts = ["--import-mode=importlib"]
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
 
 [tool.coverage.run]
 source = ["qortia"]
@@ -83,4 +80,6 @@ branch = true
 
 [tool.coverage.report]
 # Ratchet (bucket B): only increase this value, never decrease it.
+# Initial value stamped from Copier answer coverage_fail_under; enforced by `just ci-test`
+# (never lower; keep the Copier answer in sync).
 fail_under = 90

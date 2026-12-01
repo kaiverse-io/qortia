@@ -20,6 +20,8 @@ pyproject.toml            @km2411
 .codex/                   @km2411
 .mcp.json                 @km2411
 AGENTS.md                 @km2411
+CONSTITUTION.md           @km2411
+scripts/check-no-push-main.sh  @km2411
 # Skills are steering files too: an agent that can rewrite its own skills unreviewed can change
 # what it does. .agents/memory/ is deliberately not listed; agents write there routinely.
 .agents/skills/           @km2411

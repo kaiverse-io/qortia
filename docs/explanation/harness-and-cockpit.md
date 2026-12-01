@@ -68,3 +68,32 @@ for the full reasoning.
   this chassis gets it via `post-create.sh`. See
   [chassis's docs/explanation/ai-usage-cockpit.md](https://github.com/kaiverse-io/chassis/blob/main/docs/explanation/ai-usage-cockpit.md)
   for the full writeup and [ADR-002](https://github.com/kaiverse-io/chassis/blob/main/docs/decisions/adrs/adr-002-ai-usage-cockpit.md).
+
+## Shared runtime layer and `.workforce/sandbox.yaml`
+
+`.devcontainer/Dockerfile` is split into two stages:
+
+1. **Layer 1 (`runtime`):** headless `python:<version>-slim-bookworm` + pinned `uv`, `just`,
+   `gitleaks`, `opengrep`, `lychee`, and pre-baked `/opt/venv` (`uv sync --locked`). No host
+   mounts, no IDE cockpit. Built and published from `main` by `.github/workflows/runtime-image.yaml`
+   and reused by CI and cloud agent sandboxes.
+2. **Layer 2 (`devcontainer`):** `mcr.microsoft.com/devcontainers/python:1-<version>-bookworm`
+   copying pinned CLI tools from `runtime`, adding `vscode`, host mounts, and `post-create.sh`.
+
+Projects that run in cloud agent sandboxes may declare an optional `.workforce/sandbox.yaml`
+contract:
+
+```yaml
+image: ghcr.io/<owner>/<package>-runtime:latest
+resources:
+  cpu: 4
+  memory_gb: 8
+  max_memory_gb: 16
+  disk_gb: 20
+needs_docker: false
+env:
+  PYTEST_XDIST_WORKER_COUNT: "2"
+checks:
+  targeted: "just test-fast"
+  full: "just ci"
+```

@@ -1,4 +1,4 @@
-_commit: v0.18.0
+_commit: v0.20.0
 _src_path: https://github.com/kaiverse-io/chassis.git
 author_email: ''
 author_name: kaiverse.io
@@ -7,6 +7,7 @@ description: Portable memory layer for AI agents
 enable_docker_outside_of_docker: true
 enable_release_automation: false
 github_owner: km2411
+include_iac: false
 include_security_audit: false
 include_ts: false
 include_ub_mode: false

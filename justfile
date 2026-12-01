@@ -7,7 +7,6 @@ default:
     @just --list
 
 # ── CI gates (called by .github/workflows/ci.yaml) ───────────────────────────
-
 ci: ci-lint ci-test ci-docs ci-arch
 
 # Starts as exactly `just ci`; extend it with whatever "ran it like a user" means for this
@@ -32,7 +31,16 @@ ci-lint:
     @just _ci-skills
 
 ci-test:
-    uv run pytest
+    uv run pytest --cov=qortia --cov-report=term-missing --cov-fail-under=90 ${TEST_ARGS:-}
+
+# Fast targeted test run (no whole-repo coverage gate)
+test-fast *PATHS:
+    uv run pytest {{PATHS}}
+
+# Remove stale caches, coverage files, and build/scratch artifacts
+clean:
+    rm -rf .pytest_cache .ruff_cache .mypy_cache htmlcov build dist .coverage .coverage.*
+    find . -maxdepth 3 -name '*.egg-info' -exec rm -rf {} +
 
 # lychee --offline checks local files only — no network, so it cannot flake on someone else's
 # site. Installed, pinned, by .devcontainer/post-create.sh and CI.
