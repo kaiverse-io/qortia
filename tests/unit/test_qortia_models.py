@@ -324,9 +324,10 @@ def test_extract_entities_english_uses_spacy_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """English lang routes to spaCy, not Stanza."""
+    import importlib
     from unittest.mock import MagicMock
 
-    import qortia.knowledge as kmod
+    kmod = importlib.import_module("qortia.knowledge._nlp")
 
     mock_doc = MagicMock()
     mock_ent = MagicMock()
@@ -345,9 +346,10 @@ def test_extract_entities_hindi_uses_indic_spacy_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Hindi lang routes to Indic spaCy pipeline."""
+    import importlib
     from unittest.mock import MagicMock
 
-    import qortia.knowledge as kmod
+    kmod = importlib.import_module("qortia.knowledge._nlp")
 
     mock_ent = MagicMock()
     mock_ent.text = "\u0928\u0930\u0947\u0902\u0926\u094d\u0930 \u092e\u094b\u0926\u0940"
@@ -372,9 +374,10 @@ def test_extract_entities_unsupported_lang_returns_empty(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Unsupported lang (kn) returns [] without raising."""
+    import importlib
     from unittest.mock import MagicMock
 
-    import qortia.knowledge as kmod
+    kmod = importlib.import_module("qortia.knowledge._nlp")
 
     # kn is not in INDIC_NER_LANGS, falls through to spaCy
     mock_doc = MagicMock()

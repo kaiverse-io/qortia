@@ -52,7 +52,9 @@ def test_paragraph_split_chunks_large_text() -> None:
 
 
 def test_extract_index_fields_english(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qortia import knowledge as kmod
+    import importlib
+
+    kmod = importlib.import_module("qortia.knowledge._nlp")
 
     mock_ent = MagicMock()
     mock_ent.text = "Qortia"
@@ -73,7 +75,9 @@ def test_extract_index_fields_english(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_extract_index_fields_degrades_without_spacy(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qortia import knowledge as kmod
+    import importlib
+
+    kmod = importlib.import_module("qortia.knowledge._nlp")
 
     monkeypatch.setattr(kmod, "get_nlp", lambda: None)
     fields = kmod.extract_index_fields(
@@ -86,14 +90,18 @@ def test_extract_index_fields_degrades_without_spacy(monkeypatch: pytest.MonkeyP
 
 
 def test_extract_entities_with_types_without_spacy(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qortia import knowledge as kmod
+    import importlib
+
+    kmod = importlib.import_module("qortia.knowledge._nlp")
 
     monkeypatch.setattr(kmod, "get_nlp", lambda: None)
     assert kmod.extract_entities_with_types("Alice reviewed AuthService") == []
 
 
 def test_load_spacy_model_skips_missing_indic(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qortia import knowledge as kmod
+    import importlib
+
+    kmod = importlib.import_module("qortia.knowledge._nlp")
 
     fake_spacy = MagicMock()
     fake_spacy.load.return_value = MagicMock(name="en_nlp")
@@ -137,9 +145,9 @@ async def test_ingest_knowledge_rejects_non_chief(monkeypatch: pytest.MonkeyPatc
     ctx = MagicMock()
     ctx.__aenter__ = AsyncMock(return_value=conn)
     ctx.__aexit__ = AsyncMock(return_value=False)
-    monkeypatch.setattr("qortia.knowledge.get_main_pool", lambda: MagicMock())
-    monkeypatch.setattr("qortia.knowledge.tenant_transaction", lambda *_a, **_k: ctx)
-    monkeypatch.setattr("qortia.knowledge.assert_agent_active", AsyncMock())
+    monkeypatch.setattr("qortia.knowledge._tasks.get_main_pool", lambda: MagicMock())
+    monkeypatch.setattr("qortia.knowledge._tasks.tenant_transaction", lambda *_a, **_k: ctx)
+    monkeypatch.setattr("qortia.knowledge._tasks.assert_agent_active", AsyncMock())
 
     agent = AgentIdentity(agent_id=uuid4(), tenant_id=uuid4())
     body = KnowledgeIngestRequest(
@@ -165,9 +173,9 @@ async def test_delete_knowledge_returns_deleted_chunk_count(
     ctx = MagicMock()
     ctx.__aenter__ = AsyncMock(return_value=conn)
     ctx.__aexit__ = AsyncMock(return_value=False)
-    monkeypatch.setattr("qortia.knowledge.get_main_pool", lambda: MagicMock())
-    monkeypatch.setattr("qortia.knowledge.tenant_transaction", lambda *_a, **_k: ctx)
-    monkeypatch.setattr("qortia.knowledge.assert_agent_active", AsyncMock())
+    monkeypatch.setattr("qortia.knowledge._tasks.get_main_pool", lambda: MagicMock())
+    monkeypatch.setattr("qortia.knowledge._tasks.tenant_transaction", lambda *_a, **_k: ctx)
+    monkeypatch.setattr("qortia.knowledge._tasks.assert_agent_active", AsyncMock())
 
     agent = AgentIdentity(agent_id=uuid4(), tenant_id=uuid4())
     result = await delete_knowledge("docs/guide.md", agent)
@@ -187,7 +195,7 @@ async def test_run_weekly_summary_cycle_fetches_active_tenants(
     acquire_ctx.__aexit__ = AsyncMock(return_value=False)
     pool = MagicMock()
     pool.acquire.return_value = acquire_ctx
-    monkeypatch.setattr("qortia.knowledge.get_main_pool", lambda: pool)
+    monkeypatch.setattr("qortia.knowledge._tasks.get_main_pool", lambda: pool)
 
     await _run_weekly_summary_cycle()
     conn.fetch.assert_awaited_once()

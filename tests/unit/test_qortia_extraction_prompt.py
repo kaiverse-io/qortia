@@ -225,9 +225,9 @@ async def test_remember_passes_valid_from_to_insert() -> None:
     mock_ctx.__aexit__ = AsyncMock(return_value=False)
 
     with (
-        patch("qortia.remember.tenant_transaction", return_value=mock_ctx),
-        patch("qortia.remember.get_main_pool"),
-        patch("qortia.remember.extract_entities_with_types", return_value=[]),
+        patch("qortia.remember._core.tenant_transaction", return_value=mock_ctx),
+        patch("qortia.remember._core.get_main_pool"),
+        patch("qortia.remember._core.extract_entities_with_types", return_value=[]),
     ):
         result = await remember(body, agent)
 
@@ -277,9 +277,9 @@ async def test_remember_strips_valid_from_from_stored_metadata() -> None:
     mock_ctx.__aexit__ = AsyncMock(return_value=False)
 
     with (
-        patch("qortia.remember.tenant_transaction", return_value=mock_ctx),
-        patch("qortia.remember.get_main_pool"),
-        patch("qortia.remember.extract_entities_with_types", return_value=[]),
+        patch("qortia.remember._core.tenant_transaction", return_value=mock_ctx),
+        patch("qortia.remember._core.get_main_pool"),
+        patch("qortia.remember._core.extract_entities_with_types", return_value=[]),
     ):
         await remember(body, agent)
 
@@ -320,9 +320,9 @@ async def test_remember_without_valid_from_uses_db_default() -> None:
     mock_ctx.__aexit__ = AsyncMock(return_value=False)
 
     with (
-        patch("qortia.remember.tenant_transaction", return_value=mock_ctx),
-        patch("qortia.remember.get_main_pool"),
-        patch("qortia.remember.extract_entities_with_types", return_value=[]),
+        patch("qortia.remember._core.tenant_transaction", return_value=mock_ctx),
+        patch("qortia.remember._core.get_main_pool"),
+        patch("qortia.remember._core.extract_entities_with_types", return_value=[]),
     ):
         result = await remember(body, agent)
 

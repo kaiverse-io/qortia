@@ -52,3 +52,6 @@ from qortia.recall._queries import (
 from qortia.recall._queries import (
     router as router,
 )
+from qortia.recall_helpers import (
+    _lang_filter_clause as _lang_filter_clause,
+)

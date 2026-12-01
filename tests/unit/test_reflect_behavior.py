@@ -172,8 +172,10 @@ async def test_reflect_endpoint_503s_when_no_model_configured(
     monkeypatch.setattr(config.settings, "rerank_model", "")
     conn = MagicMock()
     conn.fetch = AsyncMock(return_value=[])
-    monkeypatch.setattr("qortia.reflect.get_main_pool", lambda: _pool(conn))
-    monkeypatch.setattr("qortia.reflect.tenant_transaction", lambda *_a, **_k: _tenant_tx(conn))
+    monkeypatch.setattr("qortia.reflect._core.get_main_pool", lambda: _pool(conn))
+    monkeypatch.setattr(
+        "qortia.reflect._core.tenant_transaction", lambda *_a, **_k: _tenant_tx(conn)
+    )
     monkeypatch.setattr("qortia.common.assert_agent_active", AsyncMock())
 
     agent = AgentIdentity(agent_id=AGENT_ID, tenant_id=TENANT_ID)
@@ -201,8 +203,10 @@ async def test_reflect_agent_skips_silently_when_no_model_configured(
     )
     conn = MagicMock()
     conn.fetch = AsyncMock(return_value=[{"content": "some recent memory"}])
-    monkeypatch.setattr("qortia.reflect.get_main_pool", lambda: _pool(conn))
-    monkeypatch.setattr("qortia.reflect.tenant_transaction", lambda *_a, **_k: _tenant_tx(conn))
+    monkeypatch.setattr("qortia.reflect._workers.get_main_pool", lambda: _pool(conn))
+    monkeypatch.setattr(
+        "qortia.reflect._workers.tenant_transaction", lambda *_a, **_k: _tenant_tx(conn)
+    )
     client = MagicMock()
     client.post = AsyncMock()
     monkeypatch.setattr("qortia.chat.get_litellm_client", lambda: client)
@@ -239,8 +243,10 @@ async def test_write_reflections_refuses_to_prune_every_existing_memory(
     # Enough fetchval returns for prune-abort path + later inserts.
     conn.fetchval = AsyncMock(side_effect=[2, 0, uuid4(), 0, uuid4(), 0])
     conn.execute = AsyncMock()
-    monkeypatch.setattr("qortia.reflect.tenant_transaction", lambda *_a, **_kw: _tenant_tx(conn))
-    monkeypatch.setattr("qortia.reflect.get_main_pool", lambda: object())
+    monkeypatch.setattr(
+        "qortia.reflect._core.tenant_transaction", lambda *_a, **_kw: _tenant_tx(conn)
+    )
+    monkeypatch.setattr("qortia.reflect._core.get_main_pool", lambda: object())
     monkeypatch.setattr("qortia.knowledge.extract_entities_with_types", lambda *_a, **_kw: [])
 
     written, counter = await _write_reflections(
@@ -276,8 +282,10 @@ async def test_write_reflections_skips_duplicate_reflection_content(
     conn = MagicMock()
     conn.fetchval = AsyncMock(side_effect=[uuid4(), 0])
     conn.execute = AsyncMock()
-    monkeypatch.setattr("qortia.reflect.tenant_transaction", lambda *_a, **_kw: _tenant_tx(conn))
-    monkeypatch.setattr("qortia.reflect.get_main_pool", lambda: object())
+    monkeypatch.setattr(
+        "qortia.reflect._core.tenant_transaction", lambda *_a, **_kw: _tenant_tx(conn)
+    )
+    monkeypatch.setattr("qortia.reflect._core.get_main_pool", lambda: object())
     monkeypatch.setattr("qortia.knowledge.extract_entities_with_types", lambda *_a, **_kw: [])
 
     written, _counter = await _write_reflections(
@@ -334,11 +342,11 @@ async def test_process_embedding_batch_groups_rows_by_tenant_key(
     conn = MagicMock()
     conn.transaction.return_value = _AsyncContext()
     conn.fetch = AsyncMock(side_effect=[rows[:1], rows[1:], [], []])
-    monkeypatch.setattr("qortia.reflect.get_main_pool", lambda: _pool(conn))
+    monkeypatch.setattr("qortia.reflect._workers.get_main_pool", lambda: _pool(conn))
     get_key = AsyncMock(return_value="tenant-key")
     embed_row = AsyncMock()
-    monkeypatch.setattr("qortia.reflect.get_litellm_key", get_key)
-    monkeypatch.setattr("qortia.reflect._embed_single_row", embed_row)
+    monkeypatch.setattr("qortia.reflect._workers.get_litellm_key", get_key)
+    monkeypatch.setattr("qortia.reflect._workers._embed_single_row", embed_row)
 
     await _process_embedding_batch()
 
@@ -354,14 +362,16 @@ async def test_embed_single_row_updates_embeddings_and_links_private_memories(
 
     conn = MagicMock()
     conn.execute = AsyncMock()
-    monkeypatch.setattr("qortia.reflect.get_main_pool", lambda: _pool(conn))
-    monkeypatch.setattr("qortia.reflect._get_embedding", AsyncMock(return_value=[0.1] * 1024))
+    monkeypatch.setattr("qortia.reflect._workers.get_main_pool", lambda: _pool(conn))
+    monkeypatch.setattr(
+        "qortia.reflect._workers._get_embedding", AsyncMock(return_value=[0.1] * 1024)
+    )
     find_links = AsyncMock(return_value=[{"id": uuid4(), "similarity": 0.9}])
     upsert_links = AsyncMock()
     dedup = AsyncMock()
     monkeypatch.setattr("qortia.links._find_similar_memories", find_links)
     monkeypatch.setattr("qortia.links._upsert_memory_links", upsert_links)
-    monkeypatch.setattr("qortia.reflect._maybe_dedup_memory", dedup)
+    monkeypatch.setattr("qortia.reflect._workers._maybe_dedup_memory", dedup)
 
     memory_id = uuid4()
     await _embed_single_row(
@@ -389,7 +399,7 @@ async def test_embed_single_row_skips_short_term_embedding(
     from qortia.reflect import _embed_single_row
 
     get_embedding = AsyncMock()
-    monkeypatch.setattr("qortia.reflect._get_embedding", get_embedding)
+    monkeypatch.setattr("qortia.reflect._workers._get_embedding", get_embedding)
 
     await _embed_single_row(
         {
@@ -415,9 +425,9 @@ async def test_embed_single_row_records_failed_attempts(
     conn = MagicMock()
     conn.execute = AsyncMock()
     conn.fetchval = AsyncMock(return_value=3)
-    monkeypatch.setattr("qortia.reflect.get_main_pool", lambda: _pool(conn))
+    monkeypatch.setattr("qortia.reflect._workers.get_main_pool", lambda: _pool(conn))
     monkeypatch.setattr(
-        "qortia.reflect._get_embedding", AsyncMock(side_effect=RuntimeError("down"))
+        "qortia.reflect._workers._get_embedding", AsyncMock(side_effect=RuntimeError("down"))
     )
 
     await _embed_single_row(

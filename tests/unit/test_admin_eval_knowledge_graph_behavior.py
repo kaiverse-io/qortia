@@ -125,7 +125,9 @@ async def test_provisioning_cli_helpers_close_pools(monkeypatch: pytest.MonkeyPa
 def test_knowledge_spacy_entity_extraction_and_index_fields(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import qortia.knowledge as knowledge
+    import importlib
+
+    knowledge = importlib.import_module("qortia.knowledge._nlp")
 
     fake_spacy = types.SimpleNamespace(load=MagicMock(return_value=_FakeNLP()))
     monkeypatch.setitem(sys.modules, "spacy", fake_spacy)
@@ -148,7 +150,9 @@ def test_knowledge_spacy_entity_extraction_and_index_fields(
 def test_knowledge_indic_entity_routing_and_load_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import qortia.knowledge as knowledge
+    import importlib
+
+    knowledge = importlib.import_module("qortia.knowledge._nlp")
 
     class IndicDoc:
         ents = [_Ent("राम", "PER"), _Ent("दिल्ली", "LOC"), _Ent("noise", "MISC")]
@@ -206,7 +210,7 @@ def test_knowledge_section_splitting_covers_heading_and_paragraph_branches() -> 
 async def test_ingest_knowledge_creates_replaces_and_dedupes_sections(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import qortia.knowledge as knowledge
+    import qortia.knowledge._tasks as knowledge
 
     agent = AgentIdentity(agent_id=AGENT_ID, tenant_id=TENANT_ID)
     body = KnowledgeIngestRequest(
@@ -261,7 +265,7 @@ async def test_ingest_knowledge_creates_replaces_and_dedupes_sections(
 async def test_knowledge_ingest_and_delete_require_chief_role(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import qortia.knowledge as knowledge
+    import qortia.knowledge._tasks as knowledge
 
     conn = MagicMock()
     conn.fetchval = AsyncMock(return_value="engineer")
@@ -295,7 +299,7 @@ async def test_knowledge_ingest_and_delete_require_chief_role(
 async def test_weekly_summary_cycle_and_tenant_summary_branches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import qortia.knowledge as knowledge
+    import qortia.knowledge._tasks as knowledge
 
     real_summarise_tenant = knowledge._summarise_tenant
     today = datetime.now(UTC).date().weekday()

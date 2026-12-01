@@ -177,7 +177,7 @@ async def test_archive_old_episodic_memories_logs_when_rows_archived() -> None:
     pool = MagicMock()
     pool.acquire.return_value = _AcquireContext(conn)
 
-    with patch("qortia.reflect.get_main_pool", return_value=pool):
+    with patch("qortia.reflect._workers.get_main_pool", return_value=pool):
         await _archive_old_episodic_memories()
 
 
@@ -190,7 +190,7 @@ async def test_purge_expired_short_term_memories_deletes_rows() -> None:
     pool = MagicMock()
     pool.acquire.return_value = _AcquireContext(conn)
 
-    with patch("qortia.reflect.get_main_pool", return_value=pool):
+    with patch("qortia.reflect._workers.get_main_pool", return_value=pool):
         await _purge_expired_short_term_memories()
 
 
@@ -248,8 +248,8 @@ async def test_trigger_idle_reflections_invokes_reflect_agent(
     pool = MagicMock()
     pool.acquire.return_value = _AcquireContext(conn)
     reflect_agent = AsyncMock()
-    monkeypatch.setattr("qortia.reflect.get_main_pool", lambda: pool)
-    monkeypatch.setattr("qortia.reflect._reflect_agent", reflect_agent)
+    monkeypatch.setattr("qortia.reflect._workers.get_main_pool", lambda: pool)
+    monkeypatch.setattr("qortia.reflect._workers._reflect_agent", reflect_agent)
 
     await _trigger_idle_reflections()
     reflect_agent.assert_awaited_once_with(agent_id, tenant_id)

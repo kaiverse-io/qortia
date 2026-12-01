@@ -207,7 +207,7 @@ async def test_trigger_idle_reflections_query_gates_on_reflection_counter() -> N
     pool_ctx.__aexit__ = AsyncMock(return_value=False)
 
     with (
-        patch("qortia.reflect.get_main_pool") as mock_pool,
+        patch("qortia.reflect._workers.get_main_pool") as mock_pool,
         patch("qortia.config.settings") as mock_settings,
     ):
         mock_pool.return_value.acquire.return_value = pool_ctx
@@ -245,8 +245,8 @@ async def test_trigger_idle_reflections_calls_reflect_agent_for_each_row() -> No
         called_agents.append(agent_id)
 
     with (
-        patch("qortia.reflect.get_main_pool") as mock_pool,
-        patch("qortia.reflect._reflect_agent", side_effect=fake_reflect_agent),
+        patch("qortia.reflect._workers.get_main_pool") as mock_pool,
+        patch("qortia.reflect._workers._reflect_agent", side_effect=fake_reflect_agent),
         patch("qortia.config.settings") as mock_settings,
     ):
         mock_pool.return_value.acquire.return_value = pool_ctx
@@ -269,8 +269,8 @@ async def test_trigger_idle_reflections_handles_empty_result() -> None:
     pool_ctx.__aexit__ = AsyncMock(return_value=False)
 
     with (
-        patch("qortia.reflect.get_main_pool") as mock_pool,
-        patch("qortia.reflect._reflect_agent") as mock_reflect,
+        patch("qortia.reflect._workers.get_main_pool") as mock_pool,
+        patch("qortia.reflect._workers._reflect_agent") as mock_reflect,
         patch("qortia.config.settings") as mock_settings,
     ):
         mock_pool.return_value.acquire.return_value = pool_ctx
@@ -290,7 +290,7 @@ async def test_trigger_idle_reflections_logs_on_db_error() -> None:
     pool_ctx.__aexit__ = AsyncMock(return_value=False)
 
     with (
-        patch("qortia.reflect.get_main_pool") as mock_pool,
+        patch("qortia.reflect._workers.get_main_pool") as mock_pool,
         patch("qortia.config.settings") as mock_settings,
     ):
         mock_pool.return_value.acquire.return_value = pool_ctx
@@ -314,9 +314,9 @@ async def test_reflect_agent_skips_inactive_agent() -> None:
     tx_ctx.__aexit__ = AsyncMock(return_value=False)
 
     with (
-        patch("qortia.reflect.tenant_transaction", return_value=tx_ctx),
-        patch("qortia.reflect.get_main_pool"),
-        patch("qortia.reflect._call_litellm_reflect", new_callable=AsyncMock) as mock_llm,
+        patch("qortia.reflect._workers.tenant_transaction", return_value=tx_ctx),
+        patch("qortia.reflect._workers.get_main_pool"),
+        patch("qortia.reflect._workers._call_litellm_reflect", new_callable=AsyncMock) as mock_llm,
         patch(
             "qortia.remember._fetch_agent_clearance",
             new_callable=AsyncMock,
@@ -345,7 +345,7 @@ def test_detect_lang_returns_detected_lang() -> None:
     """_detect_lang passes through what langdetect returns (base tag only)."""
     from qortia.remember import _detect_lang
 
-    with patch("qortia.remember.detect", return_value="hi"):
+    with patch("qortia.remember._core.detect", return_value="hi"):
         result = _detect_lang("some text")
     assert result == "hi"
 
@@ -353,7 +353,7 @@ def test_detect_lang_returns_detected_lang() -> None:
 def test_detect_lang_returns_en_on_failure() -> None:
     from qortia.remember import _detect_lang
 
-    with patch("qortia.remember.detect", side_effect=Exception("model error")):
+    with patch("qortia.remember._core.detect", side_effect=Exception("model error")):
         result = _detect_lang("any text at all")
     assert result == "en"
 
@@ -362,7 +362,7 @@ def test_detect_lang_normalises_subtag() -> None:
     """zh-cn → zh, en-US → en, etc."""
     from qortia.remember import _detect_lang
 
-    with patch("qortia.remember.detect", return_value="zh-cn"):
+    with patch("qortia.remember._core.detect", return_value="zh-cn"):
         result = _detect_lang("some chinese text")
     assert result == "zh"
 
@@ -405,10 +405,10 @@ async def test_remember_auto_detects_hindi_lang() -> None:
     mock_conn.fetchval = capture_fetchval
 
     with (
-        patch("qortia.remember.tenant_transaction", return_value=tx_ctx),
-        patch("qortia.remember.get_main_pool"),
-        patch("qortia.remember.assert_agent_active", new_callable=AsyncMock),
-        patch("qortia.remember.extract_entities_with_types", return_value=[]),
+        patch("qortia.remember._core.tenant_transaction", return_value=tx_ctx),
+        patch("qortia.remember._core.get_main_pool"),
+        patch("qortia.remember._core.assert_agent_active", new_callable=AsyncMock),
+        patch("qortia.remember._core.extract_entities_with_types", return_value=[]),
     ):
         await remember(body=body, agent=agent)
 
@@ -436,11 +436,11 @@ async def test_remember_skips_detection_for_short_content() -> None:
     tx_ctx.__aexit__ = AsyncMock(return_value=False)
 
     with (
-        patch("qortia.remember.tenant_transaction", return_value=tx_ctx),
-        patch("qortia.remember.get_main_pool"),
-        patch("qortia.remember.assert_agent_active", new_callable=AsyncMock),
-        patch("qortia.remember.extract_entities_with_types", return_value=[]),
-        patch("qortia.remember._detect_lang") as mock_detect,
+        patch("qortia.remember._core.tenant_transaction", return_value=tx_ctx),
+        patch("qortia.remember._core.get_main_pool"),
+        patch("qortia.remember._core.assert_agent_active", new_callable=AsyncMock),
+        patch("qortia.remember._core.extract_entities_with_types", return_value=[]),
+        patch("qortia.remember._core._detect_lang") as mock_detect,
     ):
         await remember(body=body, agent=agent)
 

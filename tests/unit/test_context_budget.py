@@ -127,11 +127,11 @@ async def test_get_context_passes_budget_through_and_reports_reflection_counter(
     conn.fetchrow = AsyncMock(return_value=_row(title="Week", content="weekly"))
     conn.fetchval = AsyncMock(return_value=7)
 
-    monkeypatch.setattr("qortia.remember.get_main_pool", lambda: MagicMock())
+    monkeypatch.setattr("qortia.remember._core.get_main_pool", lambda: MagicMock())
     monkeypatch.setattr(
-        "qortia.remember.tenant_transaction", lambda *_a, **_k: _AcquireContext(conn)
+        "qortia.remember._core.tenant_transaction", lambda *_a, **_k: _AcquireContext(conn)
     )
-    monkeypatch.setattr("qortia.remember.assert_agent_active", AsyncMock())
+    monkeypatch.setattr("qortia.remember._core.assert_agent_active", AsyncMock())
 
     agent = AgentIdentity(agent_id=AGENT_ID, tenant_id=TENANT_ID)
     result = await get_context(agent, budget=5)
@@ -157,11 +157,11 @@ async def test_get_context_defaults_reflection_counter_to_zero_when_null(
     conn.fetchrow = AsyncMock(return_value=None)
     conn.fetchval = AsyncMock(return_value=None)
 
-    monkeypatch.setattr("qortia.remember.get_main_pool", lambda: MagicMock())
+    monkeypatch.setattr("qortia.remember._core.get_main_pool", lambda: MagicMock())
     monkeypatch.setattr(
-        "qortia.remember.tenant_transaction", lambda *_a, **_k: _AcquireContext(conn)
+        "qortia.remember._core.tenant_transaction", lambda *_a, **_k: _AcquireContext(conn)
     )
-    monkeypatch.setattr("qortia.remember.assert_agent_active", AsyncMock())
+    monkeypatch.setattr("qortia.remember._core.assert_agent_active", AsyncMock())
 
     agent = AgentIdentity(agent_id=AGENT_ID, tenant_id=TENANT_ID)
     result = await get_context(agent, budget=None)
