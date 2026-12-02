@@ -1,3 +1,12 @@
+---
+name: dev-coach
+description: "Coaching loop that finds anti-patterns and unreflected corrections in session, memory and git data, then proposes AGENTS.md and skill improvements and asks before writing. Run periodically or right after a corrected mistake."
+metadata:
+  owner: "chassis"
+  last_reviewed: "2026-11-30"
+  state: "established"
+---
+
 # Dev Coach
 
 > The chassis's coaching loop: anti-pattern detection + an AGENTS.md/skills auditor
@@ -21,39 +30,31 @@ skills — then asks before writing anything. It never edits silently.
 
 ## Steps
 
-1. **Pull the cost/outcome signal.** If `codeburn` is installed, run it (or `codeburn --json` if
-   a flag like that exists) to get one-shot rate, task-type breakdown, and rework signal for this
-   project. If not installed, say so and skip — don't block on it.
+1. **Collect signals deterministically.** Run `python3 .agents/skills/dev-coach/scripts/collect_signals.py`.
+   This gathers `codeburn`, `.agents/memory/` previews, `papercuts.md`, `ctx` correction hits,
+   `git log` rework commits, and skill inventory + run-log counts in one pass. If Claude Code's
+   private auto-memory exists at `~/.claude/projects/<project-slug>/memory/`, read it read-only
+   (quote nothing personal into the repo).
 
-2. **Scan recent memory for unreflected feedback.** Read every file under `.agents/memory/`
-   (the canonical, git-tracked location — check `MEMORY.md` for the index; on Claude Code
-   this is also reachable at `~/.claude/projects/<project-slug>/memory/`, a symlink
-   `post-create.sh` maintains into the same files, not a second copy). Don't filter by a
-   specific `metadata.type` — treat any memory file describing a correction, convention, or
-   constraint as in scope, whatever type label it carries. For each one, check whether its
-   rule already appears in `AGENTS.md` (the "Hard rules", "Forbidden patterns", or "How to
-   work here" sections). Flag any memory that exists but was never promoted into AGENTS.md —
-   that's a correction the user may have to repeat to a future session that doesn't load this
-   specific memory file.
+2. **Find unpromoted lessons and friction.** Check each memory file and `ctx` hit against `AGENTS.md`
+   ("Hard rules", "Forbidden patterns", "How to work here"). Flag any correction not yet promoted.
+   Group `.agents/memory/papercuts.md` entries by file, command, or skill: mechanical failures become a
+   deterministic check (lint/hook/CI), judgement calls become an `AGENTS.md` rule, and wrong skill
+   steps become a skill fix.
 
-2a. **If `ctx` is installed, search full session transcripts, not just memory files.**
-   `ctx search "actually"`, `ctx search "no, don't"`, `ctx search "I already told you"` (and
-   similar correction-shaped phrases) surface repeats that never got written to a feedback
-   memory at all — memory files only capture what a past session *chose* to save; `ctx` sees
-   everything that was actually said. Treat a hit here with no corresponding memory file as a
-   gap in step 2, not just a gap in AGENTS.md.
+3. **Prune check (run-log gated).** Inspect `skills.run_log_present` in the collector output.
+   Only when `run_log_present` is `true`, flag skills with `recorded_runs == 0` (excluding `example`
+   or `state: "proposed"`) as candidates to mark `dormant` or `retired`. When `run_log_present` is
+   `false`, state that non-use cannot be concluded (no run log) and skip pruning.
 
-3. **Scan recent git history for rework signal.** `git log --oneline -30`. Look for patterns:
-   consecutive commits touching the same file with messages like "fix", "typo", "revert", "oops" —
-   this is a proxy for low one-shot rate when transcript data isn't available.
+4. **Quality-rubric report (judgement only, never blocks).** Note any *rajasic* signs (skill
+   bloat, duplicate instructions) or *tamasic* signs (ungated/unverified steps) across
+   `.agents/skills/`.
 
-4. **Cross-reference against current guardrails.** For each anti-pattern found in step 2a,
-   check whether an existing opengrep rule, import-linter contract, or AGENTS.md rule already
-   covers it. Only propose *new* rules for gaps, not duplicates.
-
-5. **Report, then ask.** Present a short list: what was found, the evidence (memory file name /
-   commit hash), and the proposed AGENTS.md or skill addition as exact text. Ask the user to
-   confirm before editing anything. If they confirm, write the change and tell them what changed.
+5. **Cross-reference, report, then ask.** Verify no existing opengrep rule, import-linter contract,
+   or `AGENTS.md` rule already covers each proposal. Present the evidence (memory file, commit
+   hash, or papercut entry) and exact proposed text, and **wait for approval** before editing.
+   After applying approved papercut fixes, remove the resolved entries from `papercuts.md`.
 
 ## When to use
 

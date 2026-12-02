@@ -1,3 +1,5 @@
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
+
 repos:
   # Secret scanning — blocks leaks before they hit the remote
   - repo: https://github.com/gitleaks/gitleaks
@@ -5,40 +7,36 @@ repos:
     hooks:
       - id: gitleaks
 
-  # Python linting + formatting (Astral)
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    # Kept in sync with the ruff version uv.lock actually resolves (see
-    # `just ci-lint`'s `uv run ruff check .`) -- the previous v0.6.9 pin was
-    # a full year stale and flagged findings the project's real, tested
-    # ruff version does not.
-    rev: v0.16.1
+  # Python lint, format and types — the project's own uv-locked tools and pyproject config,
+  # exactly what `just ci-lint` runs. Mirror repos (ruff-pre-commit, mirrors-mypy) pinned their
+  # own older versions and ran mypy non-strict, so a commit could pass here and fail CI.
+  - repo: local
     hooks:
       - id: ruff
-        args: [--fix]
+        name: ruff (uv-locked)
+        entry: uv run ruff check --fix
+        language: system
+        types: [python]
       - id: ruff-format
-
-  # Type checking
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.11.2
-    hooks:
+        name: ruff format (uv-locked)
+        entry: uv run ruff format
+        language: system
+        types: [python]
       - id: mypy
-        args: [--ignore-missing-imports]
-        files: ^src/
-        additional_dependencies:
-          - fastapi>=0.115
-          - httpx>=0.27
-          - asyncpg>=0.29
-          - pydantic>=2.9
-          - cachetools>=5.5
-          - types-cachetools
-          - pyyaml>=6.0
-          - types-PyYAML
+        name: mypy (uv-locked, project config)
+        entry: uv run mypy src/
+        language: system
+        types: [python]
+        pass_filenames: false
 
-  # Shell scripts
-  - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.10.0.1
+  # Shell scripts — same pinned shellcheck `just ci-lint` runs
+  - repo: local
     hooks:
       - id: shellcheck
+        name: shellcheck
+        entry: uvx --from shellcheck-py==0.10.0.1 shellcheck
+        language: system
+        types: [shell]
 
   # Dockerfile linting
   - repo: https://github.com/hadolint/hadolint
@@ -53,6 +51,17 @@ repos:
       - id: commitizen
         stages: [commit-msg]
 
+  # Block direct pushes to main/master locally (defense-in-depth for GitHub Free private repos)
+  - repo: local
+    hooks:
+      - id: no-push-main
+        name: block direct push to main/master
+        entry: bash scripts/check-no-push-main.sh
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
   # Dependency vulnerability scan (runs on push, not commit — slow)
   - repo: https://github.com/google/osv-scanner
     rev: v1.9.1
@@ -65,7 +74,7 @@ repos:
     hooks:
       - id: import-linter
         name: import-linter (architecture boundaries)
-        entry: uv run lint-imports
+        entry: just _lint-imports
         language: system
         types: [python]
         pass_filenames: false

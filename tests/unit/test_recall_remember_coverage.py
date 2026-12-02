@@ -114,8 +114,10 @@ async def test_record_work_order_outcome_updates_confidence(
     conn = MagicMock()
     conn.fetch = AsyncMock(return_value=[{"memory_id": memory_id}])
     conn.execute = AsyncMock()
-    monkeypatch.setattr("qortia.recall.get_main_pool", lambda: MagicMock())
-    monkeypatch.setattr("qortia.recall.tenant_transaction", lambda *_a, **_k: _tenant_tx(conn))
+    monkeypatch.setattr("qortia.recall._pipeline.get_main_pool", lambda: MagicMock())
+    monkeypatch.setattr(
+        "qortia.recall._pipeline.tenant_transaction", lambda *_a, **_k: _tenant_tx(conn)
+    )
 
     work_order_id = uuid4()
     await _record_work_order_outcome(
@@ -139,11 +141,13 @@ async def test_report_outcome_endpoint_calls_the_recorder(monkeypatch: pytest.Mo
 
     conn = MagicMock()
     conn.fetchrow = AsyncMock(return_value={"status": "active"})
-    monkeypatch.setattr("qortia.recall.get_main_pool", lambda: MagicMock())
-    monkeypatch.setattr("qortia.recall.tenant_transaction", lambda *_a, **_k: _tenant_tx(conn))
+    monkeypatch.setattr("qortia.recall._pipeline.get_main_pool", lambda: MagicMock())
+    monkeypatch.setattr(
+        "qortia.recall._pipeline.tenant_transaction", lambda *_a, **_k: _tenant_tx(conn)
+    )
 
     recorded = AsyncMock()
-    monkeypatch.setattr("qortia.recall._record_work_order_outcome", recorded)
+    monkeypatch.setattr("qortia.recall._pipeline._record_work_order_outcome", recorded)
 
     agent = AgentIdentity(agent_id=AGENT_ID, tenant_id=TENANT_ID)
     work_order_id = uuid4()
@@ -169,10 +173,12 @@ async def test_report_outcome_rejects_inactive_agent(monkeypatch: pytest.MonkeyP
 
     conn = MagicMock()
     conn.fetchrow = AsyncMock(return_value={"status": "retired"})
-    monkeypatch.setattr("qortia.recall.get_main_pool", lambda: MagicMock())
-    monkeypatch.setattr("qortia.recall.tenant_transaction", lambda *_a, **_k: _tenant_tx(conn))
+    monkeypatch.setattr("qortia.recall._pipeline.get_main_pool", lambda: MagicMock())
+    monkeypatch.setattr(
+        "qortia.recall._pipeline.tenant_transaction", lambda *_a, **_k: _tenant_tx(conn)
+    )
     recorded = AsyncMock()
-    monkeypatch.setattr("qortia.recall._record_work_order_outcome", recorded)
+    monkeypatch.setattr("qortia.recall._pipeline._record_work_order_outcome", recorded)
 
     agent = AgentIdentity(agent_id=AGENT_ID, tenant_id=TENANT_ID)
     body = OutcomeRequest(work_order_id=uuid4(), outcome="SUCCESS")
@@ -189,8 +195,10 @@ async def test_log_session_reads_inserts_private_ids(monkeypatch: pytest.MonkeyP
 
     conn = MagicMock()
     conn.execute = AsyncMock()
-    monkeypatch.setattr("qortia.recall.get_main_pool", lambda: MagicMock())
-    monkeypatch.setattr("qortia.recall.tenant_transaction", lambda *_a, **_k: _tenant_tx(conn))
+    monkeypatch.setattr("qortia.recall._pipeline.get_main_pool", lambda: MagicMock())
+    monkeypatch.setattr(
+        "qortia.recall._pipeline.tenant_transaction", lambda *_a, **_k: _tenant_tx(conn)
+    )
 
     await _log_session_reads(
         [_result("one"), _result("two", scope="org")],
@@ -209,15 +217,17 @@ async def test_recall_endpoint_logs_invalid_work_order_without_session_reads(
 
     conn = MagicMock()
     conn.fetchrow = AsyncMock(return_value={"status": "active"})
-    monkeypatch.setattr("qortia.recall.tenant_transaction", lambda *_a, **_k: _tenant_tx(conn))
-    monkeypatch.setattr("qortia.recall.get_main_pool", lambda: object())
+    monkeypatch.setattr(
+        "qortia.recall._pipeline.tenant_transaction", lambda *_a, **_k: _tenant_tx(conn)
+    )
+    monkeypatch.setattr("qortia.recall._pipeline.get_main_pool", lambda: object())
     monkeypatch.setattr("qortia.common.assert_agent_active", AsyncMock())
     monkeypatch.setattr(
-        "qortia.recall._hybrid_recall_pipeline", AsyncMock(return_value=[_result("one")])
+        "qortia.recall._pipeline._hybrid_recall_pipeline", AsyncMock(return_value=[_result("one")])
     )
-    monkeypatch.setattr("qortia.recall._record_recall_access", AsyncMock())
+    monkeypatch.setattr("qortia.recall._pipeline._record_recall_access", AsyncMock())
     log_reads = AsyncMock()
-    monkeypatch.setattr("qortia.recall._log_session_reads", log_reads)
+    monkeypatch.setattr("qortia.recall._pipeline._log_session_reads", log_reads)
 
     agent = AgentIdentity(agent_id=AGENT_ID, tenant_id=TENANT_ID)
     await recall(RecallRequest(query="database"), agent, x_work_order_id="not-a-uuid")
@@ -242,9 +252,11 @@ async def test_forget_org_process_requires_chief(monkeypatch: pytest.MonkeyPatch
         ]
     )
     conn.fetchval = AsyncMock(return_value="engineer")
-    monkeypatch.setattr("qortia.remember.get_main_pool", lambda: MagicMock())
-    monkeypatch.setattr("qortia.remember.tenant_transaction", lambda *_a, **_k: _tenant_tx(conn))
-    monkeypatch.setattr("qortia.remember.assert_agent_active", AsyncMock())
+    monkeypatch.setattr("qortia.remember._org_forget.get_main_pool", lambda: MagicMock())
+    monkeypatch.setattr(
+        "qortia.remember._org_forget.tenant_transaction", lambda *_a, **_k: _tenant_tx(conn)
+    )
+    monkeypatch.setattr("qortia.remember._org_forget.assert_agent_active", AsyncMock())
 
     agent = AgentIdentity(agent_id=AGENT_ID, tenant_id=TENANT_ID)
     with pytest.raises(HTTPException) as exc:

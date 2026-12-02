@@ -155,6 +155,27 @@ if ! command -v opengrep >/dev/null 2>&1; then
   fi
 fi
 
+# ── lychee (Markdown link check — `just ci-docs`) ─────────────────────────────
+if ! command -v lychee >/dev/null 2>&1; then
+  echo "→ Installing lychee …"
+  # renovate: datasource=github-releases depName=lycheeverse/lychee extractVersion=^lychee-v(?<version>.*)$
+  LYCHEE_VERSION="0.24.2"
+  ARCH=$(uname -m)
+  case "$ARCH" in arm64|aarch64) LA="aarch64" ;; x86_64) LA="x86_64" ;; *) LA="" ;; esac
+  if [ -n "$LA" ]; then
+    TMP=$(mktemp -d)
+    curl -LsSf \
+      "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/lychee-${LA}-unknown-linux-gnu.tar.gz" \
+      | tar -xz -C "$TMP" \
+      && mv "$(find "$TMP" -type f -name lychee | head -1)" "$HOME/.local/bin/lychee" \
+      && chmod +x "$HOME/.local/bin/lychee" \
+      || echo "[warn] lychee install failed — install manually from https://github.com/lycheeverse/lychee/releases"
+    rm -rf "$TMP"
+  else
+    echo "[warn] no prebuilt lychee asset for $ARCH — install manually from https://github.com/lycheeverse/lychee/releases"
+  fi
+fi
+
 # ── Claude Code CLI ────────────────────────────────────────────────────────────
 # The ~/.claude and ~/.claude.json bind mounts above bring the host's config,
 # memory, and account state, but not the binary itself — install it explicitly.
@@ -281,26 +302,26 @@ if command -v ctx >/dev/null 2>&1; then
   ctx setup >/dev/null 2>&1 || true
 fi
 
-# ── Agent memory durability ───────────────────────────────────────────────────
-# Canonical memory is git-tracked in-repo (.agents/memory). The conventional Claude
-# path lives on the ephemeral home overlay (the ~/.claude bind mount only persists on
-# LOCAL devcontainers, not remote/cloud ones), so recreate it as a symlink each build.
-# Mirrors the .claude/skills → .agents/skills pattern. Wrapped in a subshell: a
-# permission failure on the host-mounted ~/.claude (UID mismatch, restrictive bind
-# mount) must degrade to a warning, not abort the rest of this script (uv sync,
-# pre-commit install haven't run yet at this point).
+# ── Agent memory ──────────────────────────────────────────────────────────────
+# Deliberately NOT linked into ~/.claude/projects/<slug>/memory. Claude Code writes
+# personal context there (preferences, budgets, decisions about the operator's own work);
+# linking it to the git-tracked .agents/memory/ would commit it, and in a public project
+# publish it. .agents/memory/ is for project lessons an agent writes on purpose.
+# See AGENTS.md "Agent-memory convention".
+#
+# Earlier versions of this template did link it. Remove that link (the symlink only, never the
+# directory behind it) so a project stamped before this change stops committing private notes.
+# legacy-memory-link:start
 (
-  MEM_CANON="$PWD/.agents/memory"
   MEM_LINK="$HOME/.claude/projects/${PWD//\//-}/memory"
-  mkdir -p "$MEM_CANON"
-  if [ -e "$MEM_LINK" ] && [ ! -L "$MEM_LINK" ]; then
-    cp -rn "$MEM_LINK"/. "$MEM_CANON"/ 2>/dev/null || true   # rescue files written before relink
-    rm -rf "$MEM_LINK"
+  if [ -d "$PWD/.agents/memory" ] && [ -L "$MEM_LINK" ] \
+    && [ "$(readlink -f "$MEM_LINK")" = "$(readlink -f "$PWD/.agents/memory")" ]; then
+    rm -f "$MEM_LINK"
+    echo "→ removed the legacy memory symlink $MEM_LINK"
+    echo "[warn] review .agents/memory/ for personal notes Claude wrote through that link before you push — it is git-tracked."
   fi
-  mkdir -p "$(dirname "$MEM_LINK")"
-  ln -sfn "$MEM_CANON" "$MEM_LINK"
-  echo "→ agent memory linked: $MEM_LINK → $MEM_CANON"
-) || echo "[warn] agent memory symlink setup failed (often a ~/.claude bind-mount permission/UID mismatch) — .agents/memory/ is still there and git-tracked, just not auto-linked into ~/.claude/projects/.../memory this build. Safe to ignore or fix the mount permissions manually."
+) || echo "[warn] could not check for the legacy agent-memory symlink; look at ~/.claude/projects/ for a memory link into .agents/memory/ and remove it."
+# legacy-memory-link:end
 
 # ── Project setup ─────────────────────────────────────────────────────────────
 if [ -f pyproject.toml ]; then

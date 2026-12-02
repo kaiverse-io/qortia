@@ -130,7 +130,7 @@ async def test_short_term_skips_embedding() -> None:
         "agent_id": uuid4(),
     }
 
-    with patch("qortia.reflect._get_embedding") as mock_embed:
+    with patch("qortia.reflect._workers._get_embedding") as mock_embed:
         await _embed_single_row(row, "fake-key")
         mock_embed.assert_not_called()
 
@@ -155,11 +155,11 @@ async def test_episodic_calls_maybe_dedup_after_embedding() -> None:
     mock_pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)
 
     with (
-        patch("qortia.reflect._get_embedding", return_value=fake_embedding),
-        patch("qortia.reflect.get_main_pool", return_value=mock_pool),
+        patch("qortia.reflect._workers._get_embedding", return_value=fake_embedding),
+        patch("qortia.reflect._workers.get_main_pool", return_value=mock_pool),
         patch("qortia.links._find_similar_memories", return_value=[]),
         patch("qortia.links._upsert_memory_links"),
-        patch("qortia.reflect._maybe_dedup_memory") as mock_dedup,
+        patch("qortia.reflect._workers._maybe_dedup_memory") as mock_dedup,
     ):
         await _embed_single_row(row, "fake-key")
         mock_dedup.assert_called_once()
@@ -185,11 +185,11 @@ async def test_decision_does_not_call_maybe_dedup() -> None:
     mock_pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)
 
     with (
-        patch("qortia.reflect._get_embedding", return_value=fake_embedding),
-        patch("qortia.reflect.get_main_pool", return_value=mock_pool),
+        patch("qortia.reflect._workers._get_embedding", return_value=fake_embedding),
+        patch("qortia.reflect._workers.get_main_pool", return_value=mock_pool),
         patch("qortia.links._find_similar_memories", return_value=[]),
         patch("qortia.links._upsert_memory_links"),
-        patch("qortia.reflect._maybe_dedup_memory") as mock_dedup,
+        patch("qortia.reflect._workers._maybe_dedup_memory") as mock_dedup,
     ):
         await _embed_single_row(row, "fake-key")
         mock_dedup.assert_not_called()
@@ -225,9 +225,9 @@ async def test_content_hash_dedup_returns_existing_id() -> None:
     mock_ctx.__aexit__ = AsyncMock(return_value=False)
 
     with (
-        patch("qortia.remember.tenant_transaction", return_value=mock_ctx),
-        patch("qortia.remember.get_main_pool"),
-        patch("qortia.remember.extract_entities_with_types", return_value=[]),
+        patch("qortia.remember._core.tenant_transaction", return_value=mock_ctx),
+        patch("qortia.remember._core.get_main_pool"),
+        patch("qortia.remember._core.extract_entities_with_types", return_value=[]),
     ):
         result = await remember(body, agent)
 
@@ -262,9 +262,9 @@ async def test_content_hash_dedup_inserts_when_no_existing() -> None:
     mock_ctx.__aexit__ = AsyncMock(return_value=False)
 
     with (
-        patch("qortia.remember.tenant_transaction", return_value=mock_ctx),
-        patch("qortia.remember.get_main_pool"),
-        patch("qortia.remember.extract_entities_with_types", return_value=[]),
+        patch("qortia.remember._core.tenant_transaction", return_value=mock_ctx),
+        patch("qortia.remember._core.get_main_pool"),
+        patch("qortia.remember._core.extract_entities_with_types", return_value=[]),
     ):
         result = await remember(body, agent)
 
