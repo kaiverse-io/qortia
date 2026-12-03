@@ -41,7 +41,7 @@
     // cause hidden unless you rebuild with `--progress=plain`. `moby: false` installs
     // `docker-ce-cli` from download.docker.com instead, which is the repo that's
     // actually reachable in that shape of network.
-    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": { "moby": false }
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": { "moby": false, "dockerDashComposeVersion": "none" }
   },
 
   // Generate the shadow settings.json (mounted below) as `{}` before the container starts,

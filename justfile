@@ -11,7 +11,8 @@ ci: ci-lint ci-test ci-docs ci-arch
 
 # Starts as exactly `just ci`; extend it with whatever "ran it like a user" means for this
 # project (start the app and hit it, a smoke run, a browser check) — never with a second set of
-# linters. AGENTS.md names this command.
+# linters. OUTCOMES.md is the source of truth for what that means: check its KPIs and
+# guardrail counter-metrics here (or under evals/). AGENTS.md names this command.
 # Run before saying a task is done: `ci`, plus this project's own end-to-end checks
 verify: ci
 
@@ -29,6 +30,7 @@ ci-lint:
     @just _ci-gate-integrity
     @just _ci-agents-size
     @just _ci-skills
+    @just _ci-outcomes
 
 ci-test:
     uv run pytest --cov=qortia --cov-report=term-missing --cov-fail-under=90 ${TEST_ARGS:-}
@@ -319,6 +321,88 @@ _ci-skills:
         print(f"{len(entries)} skills checked.")
     sys.exit(1 if errors else 0)
 
+# Two-stage ratchet for OUTCOMES.md + docs/explanation/customers.md: day-0 `status: draft`
+# warns/passes; once promoted to `status: active`, placeholders and invalid evidence tiers fail CI.
+[private]
+_ci-outcomes:
+    #!/usr/bin/env python3
+    import pathlib, re, sys
+    valid_ev = {"observed", "inferred", "hypothesis", "unknown"}
+
+    def parse_status(text: str) -> str:
+        fm = re.match(r"^---\n(.*?)\n---\n", text, re.DOTALL)
+        if fm:
+            m = re.search(r"^status:\s*(\S+)", fm.group(1), re.MULTILINE)
+            if m:
+                return m.group(1).strip().strip('"\'').lower()
+        return "draft"
+
+    def check_table_evidence(text: str, heading: str, header_prefix: str, col_idx: int, label: str, errors: list[str]) -> None:
+        sec = re.search(rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
+        if not sec:
+            return
+        for line in sec.group(1).splitlines():
+            if not line.startswith("|") or line.startswith(header_prefix) or line.startswith("| ---"):
+                continue
+            cols = [c.strip().strip("`") for c in line.strip("|").split("|")]
+            if len(cols) > col_idx and cols[col_idx] not in valid_ev:
+                errors.append(f"::error file={label}::invalid evidence tag '{cols[col_idx]}' (expected one of {sorted(valid_ev)})")
+
+    outcomes = pathlib.Path("OUTCOMES.md")
+    if outcomes.is_file():
+        text = outcomes.read_text(errors="replace")
+        required = [
+            "Working backwards",
+            "ICP & personas",
+            "North Star",
+            "KPIs",
+            "Guardrail counter-metrics",
+            "Discovery & assumption log",
+            "Sunset and prune triggers",
+        ]
+        missing = [h for h in required if not re.search(rf"^## {re.escape(h)}(?:\s|$)", text, re.MULTILINE)]
+        if missing:
+            print(f"::error file=OUTCOMES.md::missing section(s): {', '.join(missing)}", file=sys.stderr)
+            sys.exit(1)
+        status = parse_status(text)
+        if status != "active":
+            print(f"OUTCOMES.md: status={status} (fill slots and set status: active to enforce)")
+        else:
+            errors: list[str] = []
+            if "<!--" in re.sub(r"<!--\s*update when reviewing\s*-->", "", text):
+                errors.append("::error file=OUTCOMES.md::status is active but template <!-- ... --> placeholders remain")
+            check_table_evidence(text, "Discovery & assumption log", "| Assumption", 2, "OUTCOMES.md", errors)
+            if errors:
+                print("\n".join(errors), file=sys.stderr)
+                sys.exit(1)
+            print("OUTCOMES.md: active contract verified.")
+
+    customers = pathlib.Path("docs/explanation/customers.md")
+    if customers.is_file():
+        ctext = customers.read_text(errors="replace")
+        crequired = [
+            "Ideal Customer Profile (ICP)",
+            "Personas",
+            "Discovery & Assumption Log",
+            "Evolution Log",
+        ]
+        cmissing = [h for h in crequired if not re.search(rf"^## {re.escape(h)}(?:\s|$)", ctext, re.MULTILINE)]
+        if cmissing:
+            print(f"::error file=docs/explanation/customers.md::missing section(s): {', '.join(cmissing)}", file=sys.stderr)
+            sys.exit(1)
+        cstatus = parse_status(ctext)
+        if cstatus != "active":
+            print(f"docs/explanation/customers.md: status={cstatus} (fill slots and set status: active to enforce)")
+        else:
+            cerrors: list[str] = []
+            if "<!--" in re.sub(r"<!--\s*update when reviewing\s*-->", "", ctext):
+                cerrors.append("::error file=docs/explanation/customers.md::status is active but template <!-- ... --> placeholders remain")
+            check_table_evidence(ctext, "Discovery & Assumption Log", "| ID", 3, "docs/explanation/customers.md", cerrors)
+            if cerrors:
+                print("\n".join(cerrors), file=sys.stderr)
+                sys.exit(1)
+            print("docs/explanation/customers.md: active contract verified.")
+
 # The checks an agent runs locally and the checks CI runs must be the same list. Fails when
 # .github/workflows/ci.yaml runs a `just` step that `ci` does not list, or skips one it does.
 [private]
@@ -389,6 +473,11 @@ metrics:
 monitor:
     @command -v abtop >/dev/null || (echo "install abtop first: cargo install abtop" && exit 1)
     abtop
+
+# Dev-agent skill ablation gate: lift >= 0, no regressed case, within budget (bucket D; not in `ci`).
+# A documented no-op until evals/dev/golden/ has a non-example fixture. See evals/README.md.
+eval-gate:
+    python3 evals/dev/ablate_skill.py --gate
 
 # Run the dev-coach skill's analysis (also invokable as /dev-coach in Claude Code)
 coach:

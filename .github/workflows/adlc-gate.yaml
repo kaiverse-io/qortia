@@ -1,8 +1,8 @@
 name: ADLC Agent-Change Gate
 
-# Bucket D — wired-but-waiting. Triggers only on agent-affecting paths. The eval step is a
-# documented no-op until evals/golden/ has real fixtures (see evals/README.md) — it does not
-# silently stay green forever once content lands; remove the no-op branch to activate for real.
+# Bucket D. Triggers only on agent-affecting paths. The eval step runs the dev-agent ablation
+# gate, a documented no-op until evals/dev/golden/ has real fixtures (see evals/README.md); once
+# one lands it blocks for real.
 
 on:
   pull_request:
@@ -25,16 +25,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Eval gate
-        run: |
-          if [ -z "$(find evals/golden -type f ! -name .gitkeep ! -name '*.example.json' 2>/dev/null)" ]; then
-            echo "::notice::evals/golden/ is empty — eval gate is a documented no-op (see evals/README.md)"
-          else
-            echo "::error::evals/golden/ has fixtures but no eval runner is wired yet."
-            echo "::error::Wire a real eval engine (e.g. promptfoo) and remove this no-op branch."
-            exit 1
-          fi
-
+      - name: Dev-agent eval gate (skill ablation)
+        # No-op (with a notice) until evals/dev/golden/ has a non-example fixture; then it
+        # blocks on negative lift, any regressed case, or an exceeded token/cost budget.
+        run: python3 evals/dev/ablate_skill.py --gate
       - name: Security-review reminder
         run: |
           echo "::notice::This PR touches agent-affecting paths (prompts/, evals/, core/, .claude/, .agents/)."

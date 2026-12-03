@@ -22,15 +22,16 @@ Portable memory layer for AI agents (standalone FastAPI + Postgres/pgvector).
 ```
 ARCHITECTURE.md                  — component docs; just ci-arch enforces coverage (see below)
 CONSTITUTION.md                  — non-negotiable operating invariants (CODEOWNERS-protected)
+OUTCOMES.md                      — what success means: North Star, KPIs, guardrail counter-metrics (source of truth for `just verify`)
 src/qortia/   — application source (see import contracts in .importlinter)
 tests/                           — pytest suite; tests/boundary/ = behaviour contracts that survive a rewrite (slot)
 prompts/                         — versioned prompt artifacts (never inline — see prompts/README.md)
-evals/                           — eval harness slot (wired-but-waiting; see evals/README.md)
+evals/                           — dev-agent evals: skill ablation gate, pass^k, cost per pass (`just eval-gate`; see evals/README.md)
 docs/tutorials/                  — learning-oriented guides
 docs/how-to/                     — task-oriented recipes (review-agent-changes.md: who reviews agent PRs)
 docs/feature-map.md              — feature → entry point → code → tests; start here to find where to change
 docs/reference/                  — API / config reference
-docs/explanation/                — concepts and theory
+docs/explanation/                — concepts, theory, and customers.md (ICP & discovery log)
 docs/decisions/adrs/             — MADR decision records
 .opengrep/rules/                 — custom semantic lint rules (self-weakening + prompts-as-code + project)
 .agents/skills/                  — reusable agent skills (SKILL.md open standard; .claude/skills/ symlinks here)
@@ -60,7 +61,9 @@ docs/decisions/adrs/             — MADR decision records
   enforces `--cov-fail-under`), docs links, architecture coverage. Don't invent a second linter
   run; fix what `just ci` reports.
 - `just verify` before saying a task is done. It starts as `just ci`; the project extends it with
-  what "ran it like a user" means here.
+  what "ran it like a user" means here, as defined in [OUTCOMES.md](OUTCOMES.md) (KPIs and
+  guardrail counter-metrics); fill its slots on day 0 and run `/product-discovery` before building
+  new user-facing features.
 - `just clean` to clear `.pytest_cache`, `.ruff_cache`, `.mypy_cache`, `.coverage*`, and build
   artifacts. In containers, `/tmp` is often RAM-backed `tmpfs`: keep large scratch files out of
   `/tmp` (or delete them in test/module teardown); `tmp_path_retention_policy = "failed"` keeps
