@@ -1,0 +1,65 @@
+name: Product & Customer Outcome Gate
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  product-gate:
+    name: Customer & Outcome check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Check Customer & Outcome link on feat PRs
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re, subprocess, sys
+
+          title = os.environ.get("PR_TITLE", "").strip()
+          body = os.environ.get("PR_BODY", "").strip()
+          if not re.match(r"^feat(?:\([^)]+\))?!?:", title, re.IGNORECASE):
+              print(f"Skipping product gate for non-feat PR: {title!r}")
+              sys.exit(0)
+
+          outcomes = pathlib.Path("OUTCOMES.md")
+          status = "draft"
+          if outcomes.is_file():
+              fm = re.match(r"^---\n(.*?)\n---\n", outcomes.read_text(errors="replace"), re.DOTALL)
+              if fm:
+                  m = re.search(r"^status:\s*(\S+)", fm.group(1), re.MULTILINE)
+                  if m:
+                      status = m.group(1).strip().strip("'\"").lower()
+
+          if status != "active":
+              print(
+                  "::warning file=OUTCOMES.md::OUTCOMES.md is still status: draft while shipping a feat PR "
+                  "— run /product-discovery and promote to status: active."
+              )
+          else:
+              if not body:
+                  print("::error::Active OUTCOMES.md requires a PR description with Customer & Outcome.", file=sys.stderr)
+                  sys.exit(1)
+              sec = re.search(r"^## Customer & Outcome\b(.*?)(?=^## |\Z)", body, re.MULTILINE | re.DOTALL)
+              region = sec.group(1) if sec else body
+              if "<!--" in region:
+                  print("::error::Customer & Outcome section still contains unfilled <!-- ... --> placeholders.", file=sys.stderr)
+                  sys.exit(1)
+              if not re.search(r"\b(persona|kpi|outcome|guardrail|n/a)\b", region, re.IGNORECASE):
+                  print(
+                      "::error::feat PR under active OUTCOMES.md must cite Target Persona + KPI/Guardrail (or explicit N/A).",
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
+              print("Customer & Outcome check passed for active feat PR.")
+          
+          PY

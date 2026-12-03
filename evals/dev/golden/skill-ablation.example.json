@@ -1,0 +1,15 @@
+{
+  "skill": "dev-coach",
+  "description": "Example only (ignored by the gate): copy to <skill>.json and fill with results recorded from real session replays, k trials per case per arm. Never hand-write pass/fail values.",
+  "k": 3,
+  "budget": {"max_tokens_per_pass": 40000},
+  "cases": [
+    {
+      "id": "case-001",
+      "prompt": "Run /dev-coach on recent rework and papercuts",
+      "baseline": {"trials": [false, false, true], "tokens": [9000, 9100, 8800]},
+      "with_skill": {"trials": [true, true, true], "tokens": [9500, 9400, 9600]},
+      "notes": "With skill, agent runs collect_signals.py and classifies papercuts into gate vs rule."
+    }
+  ]
+}

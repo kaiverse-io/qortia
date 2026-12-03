@@ -27,6 +27,11 @@ Second, **auth is deliberately simple**: a single SHA-256-hashed API key per ten
 external IDP, no Vault), because qortia is meant to be dropped in as a portable component rather
 than assume a host platform's identity infrastructure is present.
 
+## Intentional Non-Goals
+
+<!-- What this project deliberately leaves out (and why), so coding agents do not re-invent
+     rejected layers or pull out-of-scope dependencies into core. -->
+
 ## System Overview
 
 Runtime view: how a request or event moves through the running system, including everything

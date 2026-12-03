@@ -42,10 +42,20 @@ skills — then asks before writing anything. It never edits silently.
    deterministic check (lint/hook/CI), judgement calls become an `AGENTS.md` rule, and wrong skill
    steps become a skill fix.
 
-3. **Prune check (run-log gated).** Inspect `skills.run_log_present` in the collector output.
-   Only when `run_log_present` is `true`, flag skills with `recorded_runs == 0` (excluding `example`
-   or `state: "proposed"`) as candidates to mark `dormant` or `retired`. When `run_log_present` is
-   `false`, state that non-use cannot be concluded (no run log) and skip pruning.
+3. **Prune check (instrument-gated).** Read each skill's `prune_signals` from the collector.
+   `no_recorded_runs` is valid only when `skills.run_log_present` is `true`. `lift_le_zero` and
+   `regressed_cases` are valid only when the skill's `ablation` is not `null` (a fixture in
+   `evals/dev/golden/`). A skill with `ablation: null` is *unmeasured*, never "no value".
+   A signal opens a proposal to mark the skill `dormant` or `retired`, excluding `example` and
+   `state: "proposed"` skills. Never prune on rework correlation alone.
+
+3b. **Delivery signals (context, not verdict).** Report `delivery.git` (batch size per merged
+   commit, file-level 14-day rework proxy), `delivery.review` (per merged PR: review rounds,
+   commits after first review, agent vs human; needs `gh`) and `delivery.cost`
+   (`machine_wide_cost`; `cost_per_merged_pr` stays `null` unless codeburn is scoped to this repo,
+   because codeburn documents no per-project filter). Each says why it is `null` when its instrument is
+   missing; do not estimate around that. Flag large-batch PRs (`over_limit`) and a rising rework
+   ratio as friction for step 2.
 
 4. **Quality-rubric report (judgement only, never blocks).** Note any *rajasic* signs (skill
    bloat, duplicate instructions) or *tamasic* signs (ungated/unverified steps) across

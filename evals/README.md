@@ -71,3 +71,11 @@ when adding new fixtures.
 - [`docs/02-benchmarking.md`](../docs/02-benchmarking.md)
 - [`docs/03-eval-strategy.md`](../docs/03-eval-strategy.md)
 - [`ARCHITECTURE.md`](../ARCHITECTURE.md) — eval_router component
+
+---
+
+## Dev-agent skill ablation (`evals/dev/`)
+
+> **Bucket D.** Dev-agent evals (`.agents/skills/`, `AGENTS.md` rules) live apart from the Qortia retrieval/extraction harnesses above. Shared maths (`pass@k`, `pass^k`, cost per passing trial): `metrics.py`.
+
+`just eval-gate` runs `evals/dev/ablate_skill.py --gate` over `evals/dev/golden/*.json` (files named `*.example.json` are ignored, so a fresh stamp is a no-op with a notice). Gate rules: `lift >= 0`, zero regressed cases, within declared token/cost budget, `lift == 0` flagged as `prune_candidate`. For running multi-trial evals, prefer Inspect AI or Promptfoo and feed exported results here.
