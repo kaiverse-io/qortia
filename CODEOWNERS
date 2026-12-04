@@ -3,29 +3,29 @@
 # Last matching pattern wins.
 
 # Default owner for everything
-*   @km2411
+*   @kaiverse-io/founders
 
 # ADRs require explicit sign-off
-docs/decisions/   @km2411
+docs/decisions/   @kaiverse-io/founders
 
 # The gates themselves. An agent that can edit the check can make any change pass it, so a
 # change here needs the owner's review, not just a green build (chassis#10).
-justfile                  @km2411
-.github/workflows/        @km2411
-.pre-commit-config.yaml   @km2411
-.opengrep/                @km2411
-.importlinter             @km2411
-pyproject.toml            @km2411
-.claude/settings.json     @km2411
-.codex/                   @km2411
-.mcp.json                 @km2411
-AGENTS.md                 @km2411
-CONSTITUTION.md           @km2411
+justfile                  @kaiverse-io/founders
+.github/workflows/        @kaiverse-io/founders
+.pre-commit-config.yaml   @kaiverse-io/founders
+.opengrep/                @kaiverse-io/founders
+.importlinter             @kaiverse-io/founders
+pyproject.toml            @kaiverse-io/founders
+.claude/settings.json     @kaiverse-io/founders
+.codex/                   @kaiverse-io/founders
+.mcp.json                 @kaiverse-io/founders
+AGENTS.md                 @kaiverse-io/founders
+CONSTITUTION.md           @kaiverse-io/founders
 # OUTCOMES.md + customers.md define who this serves and what `just verify` must prove;
 # weakening them unreviewed weakens the product/outcome gates.
-OUTCOMES.md                    @km2411
-docs/explanation/customers.md  @km2411
-scripts/check-no-push-main.sh  @km2411
+OUTCOMES.md                    @kaiverse-io/founders
+docs/explanation/customers.md  @kaiverse-io/founders
+scripts/check-no-push-main.sh  @kaiverse-io/founders
 # Skills are steering files too: an agent that can rewrite its own skills unreviewed can change
 # what it does. .agents/memory/ is deliberately not listed; agents write there routinely.
-.agents/skills/           @km2411
+.agents/skills/           @kaiverse-io/founders
