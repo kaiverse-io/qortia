@@ -31,6 +31,7 @@ real user evidence upgrades them. Expand deeper profiles in
 | Persona | Job to be done | Primary surface | Evidence |
 | --- | --- | --- | --- |
 | <!-- e.g. Operator / Developer / Buyer --> | <!-- concrete job --> | <!-- CLI / API / UI --> | `hypothesis` |
+<!-- | Tool-Driving Agent | Drive CLI tools via `--json`, `mcp`, `guide`, and `doctor`, halting at `exit 4` on `person`/`spend` boundaries | CLI `--json` / MCP / `llms.txt` | `inferred` | -->
 
 ## North Star
 

@@ -2,6 +2,13 @@
   "skill": "dev-coach",
   "description": "Example only (ignored by the gate): copy to <skill>.json and fill with results recorded from real session replays, k trials per case per arm. Never hand-write pass/fail values.",
   "k": 3,
+  "provenance": {
+    "service.version": "0.1.0",
+    "vcs.revision": "0000000",
+    "vcs.dirty": false,
+    "skill_sha256": "<sha256-of-.agents/skills/<skill>/SKILL.md>",
+    "gen_ai.request.model": "gemini-3.8-flash"
+  },
   "budget": {"max_tokens_per_pass": 40000},
   "cases": [
     {

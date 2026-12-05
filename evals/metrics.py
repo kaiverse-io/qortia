@@ -15,6 +15,8 @@ Definitions (n trials of one case, c of them passed, k <= n):
 
 from __future__ import annotations
 
+import hashlib
+import pathlib
 from collections.abc import Mapping
 from math import comb, isfinite
 from typing import Any
@@ -75,3 +77,41 @@ def read_arm(
             raise ValueError(f"{label}: '{key}' needs one finite, non-negative number per trial")
         out[key] = series
     return out
+
+
+def sha256_file(path: pathlib.Path) -> str:
+    """Return hex SHA-256 digest for ``path``."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def check_provenance(
+    provenance: Any,
+    *,
+    expected_hashes: Mapping[str, str] | None = None,
+    allow_stale: bool = False,
+    label: str = "fixture",
+) -> list[str]:
+    """Validate optional ``provenance`` metadata on an eval fixture (Inspect AI rule + drift).
+
+    Returns problem descriptions; empty means clean (or provenance omitted for v1 fixtures).
+    """
+    if provenance is None:
+        return []
+    if not isinstance(provenance, Mapping):
+        raise ValueError(f"{label}: 'provenance' must be a mapping")
+    dirty = provenance.get("vcs.dirty")
+    if dirty is not None and not isinstance(dirty, bool):
+        raise ValueError(f"{label}: 'provenance.vcs.dirty' must be a boolean")
+    problems: list[str] = []
+    if dirty is True:
+        problems.append("provenance vcs.dirty is true (uncommitted tree cannot gate)")
+    if not allow_stale and expected_hashes:
+        for key, current in expected_hashes.items():
+            recorded = provenance.get(key)
+            if recorded is None:
+                continue
+            if not isinstance(recorded, str) or recorded != current:
+                problems.append(
+                    f"stale {key}: recorded {str(recorded)[:12]} != current {current[:12]}"
+                )
+    return problems

@@ -2,7 +2,7 @@
 kind: explanation
 status: active
 owner: founder
-last_reviewed: 2026-11-25
+last_reviewed: 2026-12-03
 ---
 
 # Harness configuration and the AI-usage cockpit
@@ -69,31 +69,26 @@ for the full reasoning.
   [chassis's docs/explanation/ai-usage-cockpit.md](https://github.com/kaiverse-io/chassis/blob/main/docs/explanation/ai-usage-cockpit.md)
   for the full writeup and [ADR-002](https://github.com/kaiverse-io/chassis/blob/main/docs/decisions/adrs/adr-002-ai-usage-cockpit.md).
 
-## Shared runtime layer and `.workforce/sandbox.yaml`
+## Shared runtime layer and headless verification
 
 `.devcontainer/Dockerfile` is split into two stages:
 
 1. **Layer 1 (`runtime`):** headless `python:<version>-slim-bookworm` + pinned `uv`, `just`,
-   `gitleaks`, `opengrep`, `lychee`, and pre-baked `/opt/venv` (`uv sync --locked`). No host
-   mounts, no IDE cockpit. Built and published from `main` by `.github/workflows/runtime-image.yaml`
-   and reused by CI and cloud agent sandboxes.
+   `gitleaks`, `opengrep`, `lychee`, and pre-baked `/opt/venv` (`uv sync --locked --no-install-project`).
+   No host mounts, no IDE cockpit. Built and published from `main` by
+   `.github/workflows/runtime-image.yaml` (`ghcr.io/<owner>/<package>-runtime:latest` and
+   `sha-<commit>`) and reused by CI and cloud/headless agent sandboxes.
 2. **Layer 2 (`devcontainer`):** `mcr.microsoft.com/devcontainers/python:1-<version>-bookworm`
    copying pinned CLI tools from `runtime`, adding `vscode`, host mounts, and `post-create.sh`.
 
-Projects that run in cloud agent sandboxes may declare an optional `.workforce/sandbox.yaml`
-contract:
+Both environments share the same task-runner contract:
 
-```yaml
-image: ghcr.io/<owner>/<package>-runtime:latest
-resources:
-  cpu: 4
-  memory_gb: 8
-  max_memory_gb: 16
-  disk_gb: 20
-needs_docker: false
-env:
-  PYTEST_XDIST_WORKER_COUNT: "2"
-checks:
-  targeted: "just test-fast"
-  full: "just ci"
-```
+- **Inner loop:** `just test-fast <paths>` (no whole-package coverage gate) plus
+  `uv run ruff check <paths>` on changed files.
+- **Pre-handoff gate:** `just verify` (runs `just ci` plus the project's end-to-end checks from
+  `OUTCOMES.md`).
+- **Bounded parallelism:** `tests/conftest.py` caps BLAS/OpenMP thread pools to `1` at import time
+  via `os.environ.setdefault` (`OMP_NUM_THREADS`, `MKL_NUM_THREADS`, `OPENBLAS_NUM_THREADS`,
+  `NUMEXPR_NUM_THREADS`) and sizes `pytest-xdist` `-n auto` workers to the container's cgroup CPU
+  ceiling (overridable via `PYTEST_XDIST_AUTO_NUM_WORKERS`, falling back to
+  `PYTEST_XDIST_WORKER_COUNT`).

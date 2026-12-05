@@ -29,3 +29,7 @@ scripts/check-no-push-main.sh  @kaiverse-io/founders
 # Skills are steering files too: an agent that can rewrite its own skills unreviewed can change
 # what it does. .agents/memory/ is deliberately not listed; agents write there routinely.
 .agents/skills/           @kaiverse-io/founders
+# Holdout boundary contracts & golden eval fixtures: agents cannot weaken or rewrite their own
+# grading harness unreviewed (chassis#74).
+tests/boundary/           @kaiverse-io/founders
+evals/dev/golden/         @kaiverse-io/founders

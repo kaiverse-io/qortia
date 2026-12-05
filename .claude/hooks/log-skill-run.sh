@@ -4,7 +4,7 @@
 set -euo pipefail
 
 python3 -c '
-import datetime, json, pathlib, re, sys
+import datetime, json, pathlib, re, subprocess, sys
 
 try:
     payload = json.load(sys.stdin)
@@ -20,11 +20,29 @@ skill = m.group(1)
 if not (pathlib.Path(".agents/skills") / skill / "SKILL.md").is_file():
     sys.exit(0)
 
+rev = None
+dirty = None
+try:
+    r = subprocess.run(
+        ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=2
+    )
+    if r.returncode == 0 and r.stdout.strip():
+        rev = r.stdout.strip()
+        s = subprocess.run(
+            ["git", "status", "--porcelain"], capture_output=True, text=True, timeout=2
+        )
+        if s.returncode == 0:
+            dirty = bool(s.stdout.strip())
+except Exception:
+    pass
+
 log = pathlib.Path(".agents/memory/skill-runs.jsonl")
 log.parent.mkdir(parents=True, exist_ok=True)
 entry = {
     "ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "skill": skill,
+    "vcs.revision": rev,
+    "vcs.dirty": dirty,
 }
 with log.open("a", encoding="utf-8") as fh:
     fh.write(json.dumps(entry) + "\n")
