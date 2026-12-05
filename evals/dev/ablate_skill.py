@@ -75,11 +75,12 @@ def _summarise(arms: list[dict], k: int, label: str, need: tuple[str, ...] = ())
     }
 
 
-def evaluate_fixture(path: pathlib.Path) -> dict:
+def evaluate_fixture(path: pathlib.Path, *, allow_stale: bool = False) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     cases = data.get("cases", [])
     if not cases:
         raise ValueError(f"{path.name}: no cases")
+    skill_name = data.get("skill", path.stem)
     k = int(data.get("k", 1))
     budget = data.get("budget", {})
     need = tuple(
@@ -107,10 +108,23 @@ def evaluate_fixture(path: pathlib.Path) -> dict:
     ):
         if key in budget and (got is None or got > budget[key]):
             problems.append(f"{key} {budget[key]} exceeded (got {got})")
+    expected_hashes: dict[str, str] = {}
+    skill_md = pathlib.Path(".agents/skills") / skill_name / "SKILL.md"
+    if skill_md.is_file():
+        expected_hashes["skill_sha256"] = metrics.sha256_file(skill_md)
+    problems.extend(
+        metrics.check_provenance(
+            data.get("provenance"),
+            expected_hashes=expected_hashes,
+            allow_stale=allow_stale,
+            label=path.name,
+        )
+    )
     return {
-        "skill": data.get("skill", path.stem),
+        "skill": skill_name,
         "cases": len(cases),
         "k": k,
+        "provenance": data.get("provenance"),
         "baseline": base,
         "with_skill": skill,
         "lift": lift,
@@ -124,6 +138,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--gate", action="store_true", help="exit 1 on lift<0/regression/budget")
     parser.add_argument("--dir", default="evals/dev/golden", type=pathlib.Path)
+    parser.add_argument(
+        "--allow-stale", action="store_true", help="ignore drifted skill_sha256 in provenance"
+    )
     args = parser.parse_args(argv)
     fixtures = (
         sorted(p for p in args.dir.glob("*.json") if not p.name.endswith(".example.json"))
@@ -147,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
     if not fixtures:
         print(f"::notice::no active ablation fixtures in {args.dir} (only *.example.json): no-op")
         return 0
-    results = [evaluate_fixture(p) for p in fixtures]
+    results = [evaluate_fixture(p, allow_stale=args.allow_stale) for p in fixtures]
     json.dump(results, sys.stdout, indent=2)
     sys.stdout.write("\n")
     failed = [r for r in results if r["problems"]]

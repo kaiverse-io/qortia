@@ -36,11 +36,16 @@ skills — then asks before writing anything. It never edits silently.
    private auto-memory exists at `~/.claude/projects/<project-slug>/memory/`, read it read-only
    (quote nothing personal into the repo).
 
-2. **Find unpromoted lessons and friction.** Check each memory file and `ctx` hit against `AGENTS.md`
-   ("Hard rules", "Forbidden patterns", "How to work here"). Flag any correction not yet promoted.
-   Group `.agents/memory/papercuts.md` entries by file, command, or skill: mechanical failures become a
-   deterministic check (lint/hook/CI), judgement calls become an `AGENTS.md` rule, and wrong skill
-   steps become a skill fix.
+2. **Find unpromoted lessons and friction (check-first hierarchy).** Check each memory file,
+   `.agents/memory/papercuts.md` entry, and `ctx` hit against existing checks and `AGENTS.md`
+   ("Hard rules", "Forbidden patterns", "How to work here"). Flag any correction not yet promoted,
+   and route each fix using a strict **check-first hierarchy**:
+   - **Deterministic check first:** Mechanical or repeatable failures (pattern/syntax violations,
+     import boundaries, contract drift, ordering bugs) **must** first become a deterministic check —
+     an `.opengrep/rules/` rule, `ruff` rule, `.importlinter` contract, CI gate, or
+     pytest/Hypothesis test — before considering prose.
+   - **Skill fix:** Wrong or incomplete tool steps become a targeted skill edit.
+   - **`AGENTS.md` last:** Only non-mechanizable judgment calls go into `AGENTS.md`.
 
 3. **Prune check (instrument-gated).** Read each skill's `prune_signals` from the collector.
    `no_recorded_runs` is valid only when `skills.run_log_present` is `true`. `lift_le_zero` and

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>kaiverse-io/.github:renovate-preset"],
+  "labels": ["dependencies"],
+  "minimumReleaseAge": "7 days",
+  "packageRules": [
+    {
+      "description": "SHA-pin GitHub Actions (OpenSSF Scorecard Pinned-Dependencies) and keep the digest current",
+      "matchManagers": ["github-actions"],
+      "pinDigests": true
+    },
+    {
+      "description": "First-party kaiverse-io packages and container images are trusted immediately without cooldown",
+      "matchPackageNames": ["/^kaiverse-io\\//", "/^ghcr\\.io\\/kaiverse-io\\//"],
+      "minimumReleaseAge": "0 days"
+    }
+  ]
+}

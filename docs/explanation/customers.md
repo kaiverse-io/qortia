@@ -22,6 +22,7 @@ last_reviewed: <!-- update when reviewing -->
 | Persona | Stage / Horizon | Core pain | Success signal | What they reject |
 | --- | --- | --- | --- | --- |
 | <!-- Persona A --> | <!-- H0 / H1 --> | <!-- friction --> | <!-- measurable outcome --> | <!-- dealbreaker --> |
+<!-- | Tool-Driving Agent | H0 / H1 | Unstructured stdout, missing schemas/exit codes, and unguarded `person`/`spend` commands | 100% `--json` / MCP tasks complete or halt cleanly at `exit 4` | Prose-only docs, silent rewriters, or unguarded paid/human actions | -->
 
 ## Discovery & Assumption Log
 

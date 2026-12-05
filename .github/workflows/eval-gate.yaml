@@ -22,21 +22,43 @@ on:
 env:
   QORTIA_EVAL_MODE: "true"
 
+permissions:
+  contents: read
+
 jobs:
   reh-smoke:
     name: REH smoke (10 cases)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
         with:
           python-version: "3.12"
-          enable-cache: true
+          enable-cache: false
 
       - name: Install just
-        run: curl --proto '=https' --tlsv1.2 -sSf https://just.systems/install.sh | bash -s -- --to /usr/local/bin
+        env:
+          # renovate: datasource=github-releases depName=casey/just extractVersion=^(?<version>.*)$
+          JUST_VERSION: "1.56.0"
+        run: |
+          arch="$(uname -m)"
+          case "$arch" in
+            x86_64) just_arch=x86_64; sha="fa2a8ec1015d9df5330941ade12437488fc40d33f9c9f8cd4eb70a26de11b639" ;;
+            aarch64|arm64) just_arch=aarch64; sha="c8c1d656e9f47569ec1ae2bf8779af2621cdeea6bbbba3b0cacd64f951d25e2b" ;;
+            *) echo "unsupported arch: $arch"; exit 1 ;;
+          esac
+          tmp="$(mktemp -d)"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors \
+            "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-${just_arch}-unknown-linux-musl.tar.gz" \
+            -o "$tmp/just.tar.gz"
+          echo "$sha  $tmp/just.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$tmp/just.tar.gz" -C /usr/local/bin just
+          rm -rf "$tmp"
 
       - name: Install deps
         run: uv sync

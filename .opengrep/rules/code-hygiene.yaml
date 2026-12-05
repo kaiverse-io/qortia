@@ -1,0 +1,47 @@
+rules:
+  # Blocking sleep inside an async coroutine stalls the entire event loop.
+  - id: no-blocking-sleep-in-async
+    languages: [python]
+    patterns:
+      - pattern-inside: |
+          async def $FUNC(...):
+            ...
+      - pattern: time.sleep(...)
+    message: >
+      Blocking sleep inside async function stalls the event loop.
+      Use await asyncio.sleep(...) or an event-driven wait instead.
+    severity: ERROR
+    metadata:
+      category: correctness
+      technology: [python, asyncio]
+
+  # Bare except: swallows SystemExit, KeyboardInterrupt, and BaseException.
+  - id: no-bare-except
+    languages: [python]
+    pattern: |
+      try:
+        ...
+      except:
+        ...
+    message: >
+      Bare except: catches SystemExit, KeyboardInterrupt, and BaseException.
+      Catch a specific exception (e.g. except Exception as exc:) instead.
+    severity: ERROR
+    metadata:
+      category: correctness
+      technology: [python]
+
+  # Shortcut-rationalization comments in src/ hide unaddressed technical debt or bypassed invariants.
+  - id: no-hack-or-workaround-comments
+    languages: [generic]
+    paths:
+      include:
+        - "src/**"
+    pattern-regex: "(?i)#\\s*(HACK|WORKAROUND)\\s*:"
+    message: >
+      Remove # HACK: / # WORKAROUND: shortcuts in src/ — fix the underlying cause
+      or record a tracked decision/issue instead of leaving silent workarounds.
+    severity: ERROR
+    metadata:
+      category: maintainability
+      technology: [python]

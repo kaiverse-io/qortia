@@ -46,6 +46,7 @@ if the vendored copy is ever missing.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import csv
 import io
 import json
@@ -194,7 +195,7 @@ async def _wait_for_embeddings(client: _AgentClient, *, timeout: float = 900.0) 
             return elapsed
         if elapsed > timeout:
             raise TimeoutError(f"{pending} embeddings still pending after {timeout:.0f}s")
-        time.sleep(3)
+        await asyncio.sleep(3)
 
 
 async def _seed(client: _AgentClient, docs: dict[str, str]) -> dict[str, str]:
@@ -329,8 +330,6 @@ def main() -> int:
     if not args.admin_token:
         print("QORTIA_ADMIN_TOKEN is required (env or --admin-token)", file=sys.stderr)
         return 2
-
-    import asyncio
 
     report = asyncio.run(_run(args))
 

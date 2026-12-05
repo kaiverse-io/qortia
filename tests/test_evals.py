@@ -129,3 +129,35 @@ def test_legacy_golden_fixtures_fail_loudly(
     (legacy / "old.json").write_text("{}")
     monkeypatch.chdir(tmp_path)
     assert ablate.main(["--gate", "--dir", str(tmp_path / "evals" / "dev" / "golden")]) == 1
+
+
+def test_provenance_dirty_and_stale_hash_gates(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = _case({"trials": [True]}, {"trials": [True]})
+    dirty = _fixture(tmp_path, [case], provenance={"vcs.revision": "abc", "vcs.dirty": True})
+    assert ablate.main(["--gate", "--dir", str(dirty)]) == 1
+
+    bad_dirty = _fixture(tmp_path, [case], provenance={"vcs.dirty": "no"})
+    with pytest.raises(ValueError):
+        ablate.main(["--gate", "--dir", str(bad_dirty)])
+
+    skill_dir = tmp_path / ".agents" / "skills" / "s"
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text("v1", encoding="utf-8")
+    stale = _fixture(
+        tmp_path,
+        [case],
+        provenance={"vcs.revision": "abc", "vcs.dirty": False, "skill_sha256": "0" * 64},
+    )
+    monkeypatch.chdir(tmp_path)
+    assert ablate.main(["--gate", "--dir", str(stale)]) == 1
+    assert ablate.main(["--gate", "--allow-stale", "--dir", str(stale)]) == 0
+
+    digest = metrics.sha256_file(skill_dir / "SKILL.md")
+    fresh = _fixture(
+        tmp_path,
+        [case],
+        provenance={"vcs.revision": "abc", "vcs.dirty": False, "skill_sha256": digest},
+    )
+    assert ablate.main(["--gate", "--dir", str(fresh)]) == 0

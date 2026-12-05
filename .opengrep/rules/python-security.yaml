@@ -1,0 +1,100 @@
+rules:
+  - id: python-no-subprocess-shell-true
+    languages: [python]
+    paths:
+      include:
+        - "src/**"
+    pattern-either:
+      - pattern: subprocess.$FUNC(..., shell=True, ...)
+      - pattern: os.system(...)
+    message: >
+      Security: avoid shell=True in subprocess calls or os.system(), which enables command injection.
+      Pass an argument list with shell=False (the default) instead.
+    severity: ERROR
+    metadata:
+      category: security
+      technology: [python]
+
+  - id: python-no-yaml-unsafe-load
+    languages: [python]
+    paths:
+      include:
+        - "src/**"
+    pattern-either:
+      - pattern: yaml.unsafe_load(...)
+      - pattern: yaml.unsafe_load_all(...)
+      - patterns:
+          - pattern: yaml.load(...)
+          - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+          - pattern-not: yaml.load(..., Loader=yaml.CSafeLoader, ...)
+      - patterns:
+          - pattern: yaml.load_all(...)
+          - pattern-not: yaml.load_all(..., Loader=yaml.SafeLoader, ...)
+          - pattern-not: yaml.load_all(..., Loader=yaml.CSafeLoader, ...)
+    message: >
+      Security: unsafe YAML deserialization can execute arbitrary Python objects.
+      Use yaml.safe_load() or Loader=yaml.SafeLoader instead.
+    severity: ERROR
+    metadata:
+      category: security
+      technology: [python]
+
+  - id: python-no-eval-or-exec
+    languages: [python]
+    paths:
+      include:
+        - "src/**"
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+    message: >
+      Security: avoid eval() and exec(), which execute arbitrary code.
+      Use ast.literal_eval() for literals or explicit dispatch instead.
+    severity: ERROR
+    metadata:
+      category: security
+      technology: [python]
+
+  - id: python-no-pickle-loads
+    languages: [python]
+    paths:
+      include:
+        - "src/**"
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - pattern: cPickle.loads(...)
+      - pattern: cPickle.load(...)
+      - pattern: _pickle.loads(...)
+      - pattern: _pickle.load(...)
+    message: >
+      Security: pickle deserialization of untrusted data leads to arbitrary code execution.
+      Use JSON or a validated schema instead.
+    severity: ERROR
+    metadata:
+      category: security
+      technology: [python]
+
+  - id: python-no-ssl-verify-false
+    languages: [python]
+    paths:
+      include:
+        - "src/**"
+    pattern-either:
+      - pattern: requests.$METHOD(..., verify=False, ...)
+      - pattern: httpx.$METHOD(..., verify=False, ...)
+      - pattern: aiohttp.$METHOD(..., ssl=False, ...)
+      - pattern: $SESSION.request(..., verify=False, ...)
+      - pattern: $SESSION.get(..., verify=False, ...)
+      - pattern: $SESSION.post(..., verify=False, ...)
+      - pattern: $SESSION.put(..., verify=False, ...)
+      - pattern: $SESSION.patch(..., verify=False, ...)
+      - pattern: $SESSION.delete(..., verify=False, ...)
+      - pattern: ssl._create_unverified_context(...)
+    message: >
+      Security: disabling TLS certificate verification (verify=False / ssl=False) exposes traffic to MITM attacks.
+      Verify certificates using the system trust store or an explicit CA bundle.
+    severity: ERROR
+    metadata:
+      category: security
+      technology: [python]

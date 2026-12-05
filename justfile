@@ -50,6 +50,7 @@ clean:
 ci-docs:
     @command -v lychee >/dev/null || { echo "lychee required — run .devcontainer/post-create.sh"; exit 1; }
     lychee --offline --no-progress --exclude-path .venv --exclude-path .cache --exclude-path node_modules --exclude-path graphify-out '**/*.md'
+    @just _ci-feature-map
 
 # Architecture coverage: every top-level src/qortia/ component must have a
 # matching ARCHITECTURE.md section and a box in its Component Diagram (see AGENTS.md
@@ -402,6 +403,11 @@ _ci-outcomes:
                 print("\n".join(cerrors), file=sys.stderr)
                 sys.exit(1)
             print("docs/explanation/customers.md: active contract verified.")
+
+# Verify docs/feature-map.md exists, referenced repo paths resolve, and CLI leaf commands appear
+[private]
+_ci-feature-map:
+    @py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; "$py" scripts/check_feature_map.py
 
 # The checks an agent runs locally and the checks CI runs must be the same list. Fails when
 # .github/workflows/ci.yaml runs a `just` step that `ci` does not list, or skips one it does.

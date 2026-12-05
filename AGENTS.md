@@ -54,16 +54,17 @@ docs/decisions/adrs/             — MADR decision records
 
 ## How to work here
 
-- `just test-fast <paths>` (or `uv run pytest <paths>`) during iteration — skips the
-  whole-package coverage floor so targeted single-file runs pass fast.
-- `just ci` after each logical change — it is exactly what CI runs: lint, type-check, import
-  boundaries, shell lint, file-size and gate-integrity checks, tests (`just ci-test`, which
-  enforces `--cov-fail-under`), docs links, architecture coverage. Don't invent a second linter
-  run; fix what `just ci` reports.
-- `just verify` before saying a task is done. It starts as `just ci`; the project extends it with
-  what "ran it like a user" means here, as defined in [OUTCOMES.md](OUTCOMES.md) (KPIs and
-  guardrail counter-metrics); fill its slots on day 0 and run `/product-discovery` before building
-  new user-facing features.
+- **Inner loop** during iteration: `just test-fast <paths>` (or `uv run pytest <paths>`) — skips
+  the whole-package coverage floor so targeted single-file runs pass fast — plus
+  `uv run ruff check <paths>` on changed files.
+- **Pre-handoff gate**: run `just verify` before saying a task is done. It runs `just ci`
+  (identical to CI: lint, type-check, import boundaries, shell lint, file-size and gate-integrity
+  checks, `just ci-test` with `--cov-fail-under`, docs links, architecture coverage — don't invent
+  a second linter run) plus this project's end-to-end checks from [OUTCOMES.md](OUTCOMES.md) (KPIs
+  and guardrail counter-metrics; fill its slots on day 0 and run `/product-discovery` before
+  building new user-facing features). Never claim done without `just verify` green on `HEAD`; if
+  this environment cannot run it, state so explicitly in the handoff (a green CI run for the exact
+  `HEAD` commit covers `just ci`, not `verify`'s project-specific extensions).
 - `just clean` to clear `.pytest_cache`, `.ruff_cache`, `.mypy_cache`, `.coverage*`, and build
   artifacts. In containers, `/tmp` is often RAM-backed `tmpfs`: keep large scratch files out of
   `/tmp` (or delete them in test/module teardown); `tmp_path_retention_policy = "failed"` keeps
