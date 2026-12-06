@@ -4,12 +4,20 @@ on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
 
+concurrency:
+  group: product-gate-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   product-gate:
     name: Customer & Outcome check
+    if: >-
+      startsWith(github.event.pull_request.title, 'feat:') ||
+      startsWith(github.event.pull_request.title, 'feat(') ||
+      startsWith(github.event.pull_request.title, 'feat!:')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -45,7 +53,7 @@ jobs:
           if status != "active":
               print(
                   "::warning file=OUTCOMES.md::OUTCOMES.md is still status: draft while shipping a feat PR "
-                  "— run /product-discovery and promote to status: active."
+                  "— fill OUTCOMES.md + docs/explanation/customers.md and promote to status: active."
               )
           else:
               if not body:

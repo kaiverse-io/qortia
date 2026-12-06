@@ -53,9 +53,8 @@ ci-docs:
     @just _ci-feature-map
 
 # Architecture coverage: every top-level src/qortia/ component must have a
-# matching ARCHITECTURE.md section and a box in its Component Diagram (see AGENTS.md
-# "Architecture documentation"). Mechanical presence check only — semantic accuracy (are the
-# arrows right? does the section still match the code?) is the /arch-review skill's job.
+# matching ARCHITECTURE.md section and a box in its Component Diagram (see AGENTS.md).
+# Mechanical presence check only.
 ci-arch:
     #!/usr/bin/env python3
     import pathlib, re, sys
@@ -94,7 +93,7 @@ ci-arch:
         sys.exit(1)
 
     # Component Diagram: every component must be named inside that section's fenced block(s),
-    # so a new component cannot land without a box. Arrows are /arch-review's job, not this gate's.
+    # so a new component cannot land without a box.
     text = arch_doc.read_text()
     section = re.search(r"^## Component Diagram[ \t]*\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
     if not section:
@@ -141,7 +140,7 @@ _ci-file-size:
 # Every session loads AGENTS.md before doing anything, so each line costs context on every task.
 # Keep it an index that points at docs/, not the docs themselves. Raising the limit is a reviewed
 # change (CODEOWNERS).
-max_agents_lines := "200"
+max_agents_lines := "120"
 
 [private]
 _ci-agents-size:
@@ -431,6 +430,10 @@ fmt:
 
 sync:
     uv sync
+
+# Run full repository CI on GitHub Actions cloud runners (0% local CPU)
+ci-remote *args="":
+    bash scripts/ci-remote {{args}}
 
 lint:
     pre-commit run --all-files

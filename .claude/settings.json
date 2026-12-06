@@ -52,6 +52,40 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c '[ -f scripts/workflow_guard.py ] && exec python3 scripts/workflow_guard.py --harness claude-pre-tool; echo \"{}\"'",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c '[ -f scripts/workflow_guard.py ] && exec python3 scripts/workflow_guard.py --harness claude-post-tool; echo \"{}\"'",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c '[ -f scripts/workflow_guard.py ] && exec python3 scripts/workflow_guard.py --harness claude-stop; echo \"{}\"'",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }

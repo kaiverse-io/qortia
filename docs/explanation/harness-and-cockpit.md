@@ -36,6 +36,13 @@ Stamping a config file is necessary, never sufficient. See
 [chassis's docs/explanation/design.md](https://github.com/kaiverse-io/chassis/blob/main/docs/explanation/design.md#harness-neutrality-whats-guaranteed-vs-whats-harness-specific)
 for the full reasoning.
 
+## Machine-global harness unification
+
+The same single-source pattern applies at both repository and machine scope so standing rules and lean skills stay consistent across harnesses without drifting:
+
+- **Repository level:** keep `AGENTS.md` and `.agents/skills/` canonical; point harness adapters at them (`CLAUDE.md` via `@AGENTS.md`, `.github/copilot-instructions.md` referencing `AGENTS.md`, `.claude/skills/` symlinked to `.agents/skills/`). Workspace lifecycle hooks (`PreToolUse`, `PostToolUse`, `Stop`) live in `.agents/hooks.json` (Antigravity) and `.claude/settings.json` (Claude Code), calling `scripts/workflow_guard.py` + `scripts/surface_router.py`. Remote CI offloading uses `just ci-remote` (`scripts/ci-remote`).
+- **Machine-global level (`~/`):** keep standing operator posture and local resource policy in `~/.agents/AGENTS.md` and shared lean skills under `~/.agents/skills/`. Run `scripts/bootstrap-global-harness.sh` from a clean `chassis` checkout on any machine to install versioned global skills and link `~/.codex/AGENTS.md`, `~/.gemini/config/GEMINI.md`, `@~/.agents/AGENTS.md` in `~/.claude/CLAUDE.md`, and per-harness `skills/` dirs. Keep machine-global files minimal (~20 lines of posture) — repository `AGENTS.md` wins on project-specific conventions.
+
 ## AI-usage cockpit & coaching
 
 - `just metrics` (codeburn — cost/burn by project, model, task; one-shot rate) and

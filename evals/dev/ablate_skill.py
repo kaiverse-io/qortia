@@ -97,6 +97,14 @@ def evaluate_fixture(path: pathlib.Path, *, allow_stale: bool = False) -> dict:
         case.get("id", str(i)) for i, case in enumerate(cases) if skill_rates[i] < base_rates[i]
     ]
     lift = round(skill["pass_rate"] - base["pass_rate"], 3)
+    base_tok = base["tokens_per_pass"]
+    skill_tok = skill["tokens_per_pass"]
+    zero_lift_token_tax = (
+        lift <= 0
+        and isinstance(base_tok, int | float)
+        and isinstance(skill_tok, int | float)
+        and skill_tok > base_tok
+    )
     problems = []
     if lift < 0:
         problems.append(f"lift {lift} < 0")
@@ -120,14 +128,17 @@ def evaluate_fixture(path: pathlib.Path, *, allow_stale: bool = False) -> dict:
             label=path.name,
         )
     )
+    prov = data.get("provenance") or {}
     return {
         "skill": skill_name,
         "cases": len(cases),
         "k": k,
+        "model": prov.get("model") if isinstance(prov, dict) else None,
         "provenance": data.get("provenance"),
         "baseline": base,
         "with_skill": skill,
         "lift": lift,
+        "zero_lift_token_tax": zero_lift_token_tax,
         "regressions": regressions,
         "prune_candidate": lift == 0,  # passes the gate but shows no evidence of value
         "problems": problems,

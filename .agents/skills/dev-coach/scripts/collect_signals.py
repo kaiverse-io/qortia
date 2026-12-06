@@ -114,6 +114,11 @@ def _read_run_counts() -> tuple[bool, dict[str, int]]:
     return True, counts
 
 
+MAX_DEV_SKILLS = 6
+MAX_SKILL_BODY_LINES = 120
+STALE_REVIEW_DAYS = 90
+
+
 def _parse_skill_meta(skill_md: pathlib.Path) -> tuple[int, dict[str, str]]:
     lines = skill_md.read_text(errors="replace").splitlines()
     if not lines or lines[0].strip() != "---":
@@ -131,19 +136,39 @@ def _parse_skill_meta(skill_md: pathlib.Path) -> tuple[int, dict[str, str]]:
             m = re.match(r"^\s+([A-Za-z0-9_-]+):\s*(.+)$", ln)
             if m:
                 meta[m.group(1)] = m.group(2).strip().strip("\"'")
-        elif in_meta:
+        else:
             in_meta = False
+            m = re.match(r"^(audience):\s*(.+)$", ln)
+            if m:
+                meta[m.group(1)] = m.group(2).strip().strip("\"'")
     return len(lines) - end - 1, meta
+
+
+def _is_stale_review(last_reviewed: str | None) -> bool:
+    if not last_reviewed:
+        return False
+    try:
+        reviewed = datetime.date.fromisoformat(last_reviewed.strip())
+    except ValueError:
+        return False
+    return (datetime.date.today() - reviewed).days > STALE_REVIEW_DAYS
 
 
 def collect_skills() -> dict:
     skills_dir = pathlib.Path(".agents/skills")
     if not skills_dir.is_dir():
-        return {"skills": [], "run_log_present": False}
+        return {
+            "skills": [],
+            "run_log_present": False,
+            "dev_skill_count": 0,
+            "max_dev_skills": MAX_DEV_SKILLS,
+            "over_budget": False,
+        }
 
     run_log_present, run_counts = _read_run_counts()
     ablation = collect_ablation()
     skills = []
+    dev_skill_count = 0
     for d in sorted(skills_dir.iterdir()):
         if not (d.is_dir() or d.is_symlink()):
             continue
@@ -151,29 +176,42 @@ def collect_skills() -> dict:
         if not skill_md.is_file():
             continue
         body_lines, meta = _parse_skill_meta(skill_md)
+        if meta.get("audience") != "operator":
+            dev_skill_count += 1
+        ab = ablation.get(d.name)
+        signals = [
+            s
+            for s, hit in (
+                ("no_recorded_runs", run_log_present and not run_counts.get(d.name, 0)),
+                ("lift_le_zero", ab is not None and ab["lift"] <= 0),
+                ("zero_lift_token_tax", bool(ab and ab.get("zero_lift_token_tax"))),
+                (
+                    "regressed_cases",
+                    bool(ab and ab.get("regressions"))
+                    and ab["k"] >= 3,  # fewer trials cannot show harm
+                ),
+                ("bloated_skill", body_lines > MAX_SKILL_BODY_LINES),
+                ("stale_review_90d", _is_stale_review(meta.get("last_reviewed"))),
+            )
+            if hit
+        ]
         skills.append(
             {
                 "name": d.name,
                 "body_lines": body_lines,
                 "metadata": meta,
                 "recorded_runs": run_counts.get(d.name, 0) if run_log_present else None,
-                "ablation": ablation.get(d.name),  # None = unmeasured, not "no value"
-                "prune_signals": [
-                    s
-                    for s, hit in (
-                        ("no_recorded_runs", run_log_present and not run_counts.get(d.name, 0)),
-                        ("lift_le_zero", d.name in ablation and ablation[d.name]["lift"] <= 0),
-                        (
-                            "regressed_cases",
-                            bool(ablation.get(d.name, {}).get("regressions"))
-                            and ablation[d.name]["k"] >= 3,  # fewer trials cannot show harm
-                        ),
-                    )
-                    if hit
-                ],
+                "ablation": ab,  # None = unmeasured, not "no value"
+                "prune_signals": signals,
             }
         )
-    return {"skills": skills, "run_log_present": run_log_present}
+    return {
+        "skills": skills,
+        "run_log_present": run_log_present,
+        "dev_skill_count": dev_skill_count,
+        "max_dev_skills": MAX_DEV_SKILLS,
+        "over_budget": dev_skill_count > MAX_DEV_SKILLS,
+    }
 
 
 def _pct(values: list[int], q: float) -> int:
@@ -390,10 +428,33 @@ def collect_ablation() -> dict[str, dict]:
     except ValueError:
         return {}
     return {
-        r["skill"]: {"lift": r["lift"], "regressions": r["regressions"], "k": r.get("k", 1)}
+        r["skill"]: {
+            "lift": r["lift"],
+            "regressions": r["regressions"],
+            "k": r.get("k", 1),
+            "zero_lift_token_tax": bool(r.get("zero_lift_token_tax")),
+            "model": r.get("model"),
+        }
         for r in results
         if isinstance(r, dict) and "skill" in r and "lift" in r
     }
+
+
+def collect_workflow_friction(limit: int = 30) -> list[dict]:
+    """Read optional local workflow-guard PostToolUse error log scoped to this repo (read-only)."""
+    path = pathlib.Path.home() / ".local" / "state" / "workflow-guard" / "friction.jsonl"
+    if not path.is_file():
+        return []
+    cwd = str(pathlib.Path.cwd())
+    rows: list[dict] = []
+    for line in path.read_text(errors="replace").splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and entry.get("cwd") == cwd:
+            rows.append(entry)
+    return rows[-limit:]
 
 
 def main() -> int:
@@ -408,6 +469,7 @@ def main() -> int:
             "cost": collect_cost_per_merged(cost_report, review),
         },
         "memory": collect_memory(),
+        "workflow_friction": collect_workflow_friction(),
         "ctx_corrections": collect_ctx(),
         "git_rework": collect_git_rework(),
         "skills": collect_skills(),

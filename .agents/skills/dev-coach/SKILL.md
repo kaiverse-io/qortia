@@ -3,7 +3,7 @@ name: dev-coach
 description: "Coaching loop that finds anti-patterns and unreflected corrections in session, memory and git data, then proposes AGENTS.md and skill improvements and asks before writing. Run periodically or right after a corrected mistake."
 metadata:
   owner: "chassis"
-  last_reviewed: "2026-11-30"
+  last_reviewed: "2026-12-06"
   state: "established"
 ---
 
@@ -31,8 +31,9 @@ skills — then asks before writing anything. It never edits silently.
 ## Steps
 
 1. **Collect signals deterministically.** Run `python3 .agents/skills/dev-coach/scripts/collect_signals.py`.
-   This gathers `codeburn`, `.agents/memory/` previews, `papercuts.md`, `ctx` correction hits,
-   `git log` rework commits, and skill inventory + run-log counts in one pass. If Claude Code's
+   This gathers `codeburn`, `.agents/memory/` previews, `papercuts.md`, `workflow-guard` error
+   friction (`~/.local/state/workflow-guard/friction.jsonl`), `ctx` correction hits,
+   `git log` rework commits, and skill inventory + staleness/bloat/ablation prune signals in one pass. If Claude Code's
    private auto-memory exists at `~/.claude/projects/<project-slug>/memory/`, read it read-only
    (quote nothing personal into the repo).
 
