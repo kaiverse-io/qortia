@@ -4,22 +4,35 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   ci:
     name: CI
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
         with:
           python-version: "3.12"
-          enable-cache: true
+          enable-cache: false
 
       - name: Install just
         env:
@@ -28,12 +41,22 @@ jobs:
           # renovate: datasource=github-releases depName=casey/just extractVersion=^(?<version>.*)$
           JUST_VERSION: "1.56.0"
         run: |
+          arch="$(uname -m)"
+          case "$arch" in
+            x86_64) just_arch=x86_64; sha="fa2a8ec1015d9df5330941ade12437488fc40d33f9c9f8cd4eb70a26de11b639" ;;
+            aarch64|arm64) just_arch=aarch64; sha="c8c1d656e9f47569ec1ae2bf8779af2621cdeea6bbbba3b0cacd64f951d25e2b" ;;
+            *) echo "unsupported arch: $arch"; exit 1 ;;
+          esac
+          tmp="$(mktemp -d)"
           curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors \
-            "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
-            | sudo tar -xz -C /usr/local/bin just
+            "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-${just_arch}-unknown-linux-musl.tar.gz" \
+            -o "$tmp/just.tar.gz"
+          echo "$sha  $tmp/just.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$tmp/just.tar.gz" -C /usr/local/bin just
+          rm -rf "$tmp"
 
       - name: Install deps
-        run: uv sync
+        run: uv sync --locked
 
       - name: Install gitleaks
         env:
@@ -41,12 +64,17 @@ jobs:
         run: |
           arch="$(uname -m)"
           case "$arch" in
-            x86_64) ga=x64 ;;
-            aarch64|arm64) ga=arm64 ;;
+            x86_64) ga=x64; sha="5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba" ;;
+            aarch64|arm64) ga=arm64; sha="654c935542c89f565aabe7bf7c6c500830f116c114f0aeb509d2460c1ac2e6da" ;;
             *) echo "unsupported arch: $arch"; exit 1 ;;
           esac
-          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${ga}.tar.gz" \
-            | sudo tar -xz -C /usr/local/bin gitleaks
+          tmp="$(mktemp -d)"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${ga}.tar.gz" \
+            -o "$tmp/gitleaks.tar.gz"
+          echo "$sha  $tmp/gitleaks.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$tmp/gitleaks.tar.gz" -C /usr/local/bin gitleaks
+          rm -rf "$tmp"
           gitleaks version
 
       - name: Install opengrep
@@ -55,16 +83,18 @@ jobs:
         run: |
           arch="$(uname -m)"
           case "$arch" in
-            x86_64) asset=opengrep_manylinux_x86 ;;
-            aarch64|arm64) asset=opengrep_manylinux_aarch64 ;;
+            x86_64) asset=opengrep_manylinux_x86; sha="40c21299eeddabf743b856daa843d24f9d4a027130671cd45b3b21776fd9ab26" ;;
+            aarch64|arm64) asset=opengrep_manylinux_aarch64; sha="3042a3b1aa98fa93407b9d66a45ab1f179b5b367e76965f56afdbd2c038fb1fa" ;;
             *) echo "unsupported arch: $arch"; exit 1 ;;
           esac
-          curl -sSL --retry 5 --retry-all-errors \
+          tmp="$(mktemp -d)"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors \
             "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/${asset}" \
-            -o /tmp/opengrep
-          sudo install -m 0755 /tmp/opengrep /usr/local/bin/opengrep
+            -o "$tmp/opengrep"
+          echo "$sha  $tmp/opengrep" | sha256sum -c -
+          sudo install -m 0755 "$tmp/opengrep" /usr/local/bin/opengrep
+          rm -rf "$tmp"
           opengrep --version
-
 
       - name: Install lychee
         env:
@@ -73,16 +103,66 @@ jobs:
         run: |
           arch="$(uname -m)"
           case "$arch" in
-            x86_64) la=x86_64 ;;
-            aarch64|arm64) la=aarch64 ;;
+            x86_64) la=x86_64; sha="1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a" ;;
+            aarch64|arm64) la=aarch64; sha="91a7bd65685da41b90ccb9bc867a3d649a7818042dae04ff405e55a25bddee4c" ;;
             *) echo "unsupported arch: $arch"; exit 1 ;;
           esac
           tmp="$(mktemp -d)"
-          curl -sSfL --retry 5 --retry-all-errors \
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors \
             "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/lychee-${la}-unknown-linux-gnu.tar.gz" \
-            | tar -xz -C "$tmp"
+            -o "$tmp/lychee.tar.gz"
+          echo "$sha  $tmp/lychee.tar.gz" | sha256sum -c -
+          tar -xzf "$tmp/lychee.tar.gz" -C "$tmp"
           sudo install -m 0755 "$(find "$tmp" -type f -name lychee | head -1)" /usr/local/bin/lychee
+          rm -rf "$tmp"
           lychee --version
+
+      - name: Install zizmor
+        env:
+          ZIZMOR_VERSION: "1.33.1"
+        run: |
+          arch="$(uname -m)"
+          case "$arch" in
+            x86_64) za=x86_64; sha="3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43" ;;
+            aarch64|arm64) za=aarch64; sha="aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35" ;;
+            *) echo "unsupported arch: $arch"; exit 1 ;;
+          esac
+          tmp="$(mktemp -d)"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors \
+            "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-${za}-unknown-linux-gnu.tar.gz" \
+            -o "$tmp/zizmor.tar.gz"
+          echo "$sha  $tmp/zizmor.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$tmp/zizmor.tar.gz" -C /usr/local/bin zizmor
+          rm -rf "$tmp"
+          zizmor --version
+
+      - name: Install osv-scanner
+        env:
+          OSV_SCANNER_VERSION: "2.7.1"
+        run: |
+          arch="$(uname -m)"
+          case "$arch" in
+            x86_64) oa=amd64; sha="fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8" ;;
+            aarch64|arm64) oa=arm64; sha="983d22fbad9724514e3fcc6acc83b5fa64c5ffa6b0d9f510028f22c1b223ff81" ;;
+            *) echo "unsupported arch: $arch"; exit 1 ;;
+          esac
+          tmp="$(mktemp -d)"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors \
+            "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_${oa}" \
+            -o "$tmp/osv-scanner"
+          echo "$sha  $tmp/osv-scanner" | sha256sum -c -
+          sudo install -m 0755 "$tmp/osv-scanner" /usr/local/bin/osv-scanner
+          rm -rf "$tmp"
+          osv-scanner --version
+
+      - name: Workflow security audit (zizmor)
+        run: zizmor --offline --min-severity medium .github/workflows
+
+      - name: Secret scan (gitleaks)
+        run: gitleaks detect --source . --verbose --redact
+
+      - name: Dependency vulnerability scan (OSV)
+        run: osv-scanner scan source --lockfile=uv.lock
 
       - name: Lint
         run: just ci-lint

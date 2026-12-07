@@ -1,21 +1,17 @@
 #!/usr/bin/env bash
-# SessionStart hook — refreshes the AI-usage cockpit and tells the agent what is available.
-# Whatever this script prints to stdout is added directly to the agent's context at
-# session start (before the first prompt) — see chassis's docs/explanation/
-# ai-usage-cockpit.md and design.md ("Coaching" / "Context Engineering" layers).
-#
-# Everything printed is true on the machine it runs on: a tool is mentioned only if it is
-# installed, and the graphify report only if it exists. Outside the devcontainer most of
-# these tools are absent, and a line about a missing file would be an instruction to read
-# something that is not there.
-#
-# Best-effort only: SessionStart hooks cannot block the session, so every step here
-# is guarded to fail silently rather than surface a startup error for a bucket-C
-# (on-demand, never-blocking) tool that may not even be installed in this project.
+# SessionStart hook — reports installed cockpit tools truthfully without blocking startup.
 set -uo pipefail
 
-# Resolve paths from the project root, whatever directory the harness starts the hook in.
-if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then cd "$CLAUDE_PROJECT_DIR" 2>/dev/null || true; fi
+ag_mode=0
+if [ "${1:-}" = "--antigravity" ]; then
+  ag_mode=1
+fi
+
+if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
+  cd "$CLAUDE_PROJECT_DIR" 2>/dev/null || true
+elif [ ! -d ".agents" ] && [ -d "../.agents" ]; then
+  cd .. 2>/dev/null || true
+fi
 
 report="graphify-out/GRAPH_REPORT.md"
 refreshed=0
@@ -41,16 +37,26 @@ if [ -f "$report" ]; then
 "
   fi
 fi
-# shellcheck disable=SC2016  # the backticks are literal text for the agent
+# shellcheck disable=SC2016  # backticks are literal text for the agent
 if [ "$have_ctx" = 1 ]; then
   lines+='- ctx: run `ctx search "<topic>"` before starting non-trivial work — it searches full
   past session transcripts, not just memory files, for prior decisions or corrections.
 '
 fi
 if [ -f .agents/skills/dev-coach/SKILL.md ]; then
-  lines+='- /dev-coach: run periodically, or right after a corrected mistake, to turn friction
-  into a durable AGENTS.md rule instead of relearning it next session.
+  lines+='- /dev-coach: run periodically, or right after a corrected mistake, to promote recurring
+  friction into deterministic checks first (lint/AST/import-linter/test) and AGENTS.md last.
 '
+fi
+
+if [ "$ag_mode" = 1 ]; then
+  if [ -n "$lines" ]; then
+    msg=$(printf 'AI-usage cockpit for this project (detail in docs/explanation/harness-and-cockpit.md):\n%s' "$lines")
+    python3 -c 'import json,sys; print(json.dumps({"injectSteps":[{"systemMessage":{"systemMessage":sys.argv[1]}}]}))' "$msg" 2>/dev/null || echo "{}"
+  else
+    echo "{}"
+  fi
+  exit 0
 fi
 
 if [ -n "$lines" ]; then

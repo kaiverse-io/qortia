@@ -1,10 +1,11 @@
 ---
 kind: adr
 status: proposed
-owner: <!-- team/person -->
-last_reviewed: <!-- YYYY-MM-DD -->
-supersedes:
-superseded_by:
+audience: developer
+owner: "team"
+last_reviewed: "2026-12-07"
+supersedes: ""
+superseded_by: ""
 ---
 
 # ADR-NNN — Title

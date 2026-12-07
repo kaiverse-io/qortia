@@ -1,0 +1,500 @@
+rules:
+  - id: vendor-python-taint-ssrf
+    mode: taint
+    languages: [python]
+    paths:
+      include:
+        - "src/**"
+        - "scripts/**"
+      exclude:
+        - "tests/**"
+        - "**/tests/**"
+        - "**/test_*.py"
+        - "**/*_test.py"
+        - "evals/**"
+        - "**/evals/**"
+        - ".agents/**"
+        - "**/.agents/**"
+    pattern-sources:
+      - pattern: request.$ATTR
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $FN(..., $SRC, ...):
+                    ...
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $FN(..., $SRC: $TYPE, ...):
+                    ...
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $FN(..., $SRC: $TYPE = $DEFAULT, ...):
+                    ...
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $FN(..., $SRC = $DEFAULT, ...):
+                    ...
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: '^(get|post|put|patch|delete|head|options|api_route|route|websocket)$'
+          - focus-metavariable: $SRC
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: requests.$HMETHOD($URL, ...)
+                      - pattern: httpx.$HMETHOD($URL, ...)
+                      - pattern: httpx.AsyncClient(...).$HMETHOD($URL, ...)
+                      - pattern: httpx.Client(...).$HMETHOD($URL, ...)
+                      - pattern: AsyncClient(...).$HMETHOD($URL, ...)
+                  - metavariable-regex:
+                      metavariable: $HMETHOD
+                      regex: '^(get|post|put|delete|patch|head|options)$'
+              - pattern: requests.request($VERB, $URL, ...)
+              - pattern: httpx.request($VERB, $URL, ...)
+              - pattern: httpx.stream($VERB, $URL, ...)
+              - pattern: httpx.AsyncClient(...).request($VERB, $URL, ...)
+              - pattern: httpx.AsyncClient(...).stream($VERB, $URL, ...)
+              - pattern: httpx.Client(...).request($VERB, $URL, ...)
+              - pattern: httpx.Client(...).stream($VERB, $URL, ...)
+              - pattern: AsyncClient(...).request($VERB, $URL, ...)
+              - pattern: AsyncClient(...).stream($VERB, $URL, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: aiohttp.ClientSession(...).$AMETHOD($URL, ...)
+                      - pattern: ClientSession(...).$AMETHOD($URL, ...)
+                  - metavariable-regex:
+                      metavariable: $AMETHOD
+                      regex: '^(get|post|put|delete|patch|ws_connect|head|options)$'
+              - pattern: aiohttp.ClientSession(...).request($VERB, $URL, ...)
+              - pattern: ClientSession(...).request($VERB, $URL, ...)
+              - pattern: urllib.request.urlopen($URL, ...)
+          - focus-metavariable: $URL
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $CLIENT = httpx.AsyncClient(...)
+                  ...
+              - pattern-inside: |
+                  $CLIENT = httpx.Client(...)
+                  ...
+              - pattern-inside: |
+                  $CLIENT = AsyncClient(...)
+                  ...
+              - pattern-inside: |
+                  async with httpx.AsyncClient(...) as $CLIENT:
+                    ...
+              - pattern-inside: |
+                  async with AsyncClient(...) as $CLIENT:
+                    ...
+              - pattern-inside: |
+                  with httpx.Client(...) as $CLIENT:
+                    ...
+          - pattern-either:
+              - patterns:
+                  - pattern: $CLIENT.$HMETHOD($URL, ...)
+                  - metavariable-regex:
+                      metavariable: $HMETHOD
+                      regex: '^(get|post|put|delete|patch|head|options)$'
+              - pattern: $CLIENT.request($VERB, $URL, ...)
+              - pattern: $CLIENT.stream($VERB, $URL, ...)
+          - focus-metavariable: $URL
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $SESSION = aiohttp.ClientSession(...)
+                  ...
+              - pattern-inside: |
+                  $SESSION = ClientSession(...)
+                  ...
+              - pattern-inside: |
+                  async with aiohttp.ClientSession(...) as $SESSION:
+                    ...
+              - pattern-inside: |
+                  async with ClientSession(...) as $SESSION:
+                    ...
+          - pattern-either:
+              - patterns:
+                  - pattern: $SESSION.$AMETHOD($URL, ...)
+                  - metavariable-regex:
+                      metavariable: $AMETHOD
+                      regex: '^(get|post|put|delete|patch|ws_connect|head|options)$'
+              - pattern: $SESSION.request($VERB, $URL, ...)
+          - focus-metavariable: $URL
+    pattern-sanitizers:
+      - pattern: validate_url(...)
+      - pattern: allowlist_host(...)
+    message: >
+      Security (SSRF): untrusted user input flows into an outbound HTTP/WebSocket request sink.
+      Parse with urllib.parse.urlsplit(url), enforce scheme == "https" and hostname in
+      ALLOWED_HOSTS (and verify ipaddress.ip_address(resolved_ip).is_global), or pass through
+      validate_url(url) before calling httpx.AsyncClient, aiohttp.ClientSession, or requests.
+    severity: ERROR
+    metadata:
+      category: security
+      cwe: "CWE-918: Server-Side Request Forgery (SSRF)"
+      technology: [python, fastapi, httpx, aiohttp]
+
+  - id: vendor-python-taint-path-traversal
+    mode: taint
+    languages: [python]
+    paths:
+      include:
+        - "src/**"
+        - "scripts/**"
+      exclude:
+        - "tests/**"
+        - "**/tests/**"
+        - "**/test_*.py"
+        - "**/*_test.py"
+        - "evals/**"
+        - "**/evals/**"
+        - ".agents/**"
+        - "**/.agents/**"
+    pattern-sources:
+      - pattern: request.$ATTR
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $FN(..., $SRC, ...):
+                    ...
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $FN(..., $SRC: $TYPE, ...):
+                    ...
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $FN(..., $SRC: $TYPE = $DEFAULT, ...):
+                    ...
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $FN(..., $SRC = $DEFAULT, ...):
+                    ...
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: '^(get|post|put|patch|delete|head|options|api_route|route|websocket)$'
+          - focus-metavariable: $SRC
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: open($TARGET, ...)
+              - pattern: io.open($TARGET, ...)
+              - pattern: os.open($TARGET, ...)
+              - pattern: FileResponse($TARGET, ...)
+              - pattern: FileResponse(..., path=$TARGET, ...)
+              - pattern: fastapi.responses.FileResponse($TARGET, ...)
+              - pattern: fastapi.responses.FileResponse(..., path=$TARGET, ...)
+              - pattern: starlette.responses.FileResponse($TARGET, ...)
+              - pattern: starlette.responses.FileResponse(..., path=$TARGET, ...)
+              - pattern: $TARGET.read_text(...)
+              - pattern: $TARGET.read_bytes(...)
+              - pattern: $TARGET.write_text(...)
+              - pattern: $TARGET.write_bytes(...)
+              - pattern: $TARGET.open(...)
+          - focus-metavariable: $TARGET
+    pattern-sanitizers:
+      - pattern: os.path.basename(...)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $P = $EXPR.resolve(...)
+                  ...
+              - pattern-inside: |
+                  $P: $T = $EXPR.resolve(...)
+                  ...
+          - pattern: $P.is_relative_to(...)
+          - focus-metavariable: $P
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $P = os.path.realpath(...)
+                  ...
+              - pattern-inside: |
+                  $P: $T = os.path.realpath(...)
+                  ...
+          - pattern-either:
+              - pattern: os.path.commonpath([..., $P, ...])
+              - pattern: os.path.commonpath((..., $P, ...))
+          - focus-metavariable: $P
+    message: >
+      Security (Path Traversal): untrusted input flows into a filesystem or FileResponse sink
+      without canonical containment. Lexical Path.is_relative_to() without .resolve() is bypassed
+      by '..' traversal; canonicalize via candidate = (base / user_path).resolve() and verify
+      candidate.is_relative_to(base.resolve()) (or os.path.realpath() + os.path.commonpath()),
+      or strip directory segments with os.path.basename(user_path).
+    severity: ERROR
+    metadata:
+      category: security
+      cwe: "CWE-22: Improper Limitation of a Pathname to a Restricted Directory"
+      technology: [python, fastapi, starlette]
+
+  - id: vendor-python-taint-command-injection
+    mode: taint
+    languages: [python]
+    paths:
+      include:
+        - "src/**"
+        - "scripts/**"
+      exclude:
+        - "tests/**"
+        - "**/tests/**"
+        - "**/test_*.py"
+        - "**/*_test.py"
+        - "evals/**"
+        - "**/evals/**"
+        - ".agents/**"
+        - "**/.agents/**"
+    pattern-sources:
+      - pattern: request.$ATTR
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $FN(..., $SRC, ...):
+                    ...
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $FN(..., $SRC: $TYPE, ...):
+                    ...
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $FN(..., $SRC: $TYPE = $DEFAULT, ...):
+                    ...
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $FN(..., $SRC = $DEFAULT, ...):
+                    ...
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: '^(get|post|put|patch|delete|head|options|api_route|route|websocket)$'
+          - focus-metavariable: $SRC
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: subprocess.$FUNC($CMD, ..., shell=True, ...)
+              - pattern: os.system($CMD)
+              - pattern: os.popen($CMD, ...)
+              - pattern: asyncio.create_subprocess_shell($CMD, ...)
+          - focus-metavariable: $CMD
+    pattern-sanitizers:
+      - pattern: shlex.quote(...)
+    message: >
+      Security (Command Injection): untrusted input flows into a shell execution sink.
+      Replace shell execution with subprocess.run(["cmd", arg], shell=False, check=True) or
+      asyncio.create_subprocess_exec("cmd", arg) so arguments are passed as an argv list.
+    severity: ERROR
+    metadata:
+      category: security
+      cwe: "CWE-78: OS Command Injection"
+      technology: [python, fastapi]
+
+  - id: vendor-python-taint-sql-injection
+    mode: taint
+    languages: [python]
+    paths:
+      include:
+        - "src/**"
+        - "scripts/**"
+      exclude:
+        - "tests/**"
+        - "**/tests/**"
+        - "**/test_*.py"
+        - "**/*_test.py"
+        - "evals/**"
+        - "**/evals/**"
+        - ".agents/**"
+        - "**/.agents/**"
+    pattern-sources:
+      - pattern: request.$ATTR
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $FN(..., $SRC, ...):
+                    ...
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $FN(..., $SRC: $TYPE, ...):
+                    ...
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $FN(..., $SRC: $TYPE = $DEFAULT, ...):
+                    ...
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $FN(..., $SRC = $DEFAULT, ...):
+                    ...
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: '^(get|post|put|patch|delete|head|options|api_route|route|websocket)$'
+          - focus-metavariable: $SRC
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.execute($QUERY, ...)
+              - pattern: $DB.executemany($QUERY, ...)
+              - pattern: $DB.fetch($QUERY, ...)
+              - pattern: $DB.fetchrow($QUERY, ...)
+              - pattern: $DB.fetchval($QUERY, ...)
+              - pattern: sqlalchemy.text($QUERY, ...)
+              - pattern: sqlalchemy.sql.text($QUERY, ...)
+          - focus-metavariable: $QUERY
+    message: >
+      Security (SQL Injection): untrusted input flows into a dynamically constructed SQL string.
+      Use parameterized query placeholders instead — e.g., db.execute("SELECT ... WHERE id = ?", (uid,)),
+      await conn.fetchrow("SELECT ... WHERE id = $1", uid) for asyncpg, or
+      session.execute(sqlalchemy.text("SELECT ... WHERE id = :uid"), {"uid": uid}).
+    severity: ERROR
+    metadata:
+      category: security
+      cwe: "CWE-89: SQL Injection"
+      technology: [python, fastapi, asyncpg, sqlalchemy]
+
+  - id: vendor-python-jwt-verification-bypass
+    languages: [python]
+    paths:
+      include:
+        - "src/**"
+        - "scripts/**"
+      exclude:
+        - "tests/**"
+        - "**/tests/**"
+        - "**/test_*.py"
+        - "**/*_test.py"
+        - "evals/**"
+        - "**/evals/**"
+        - ".agents/**"
+        - "**/.agents/**"
+    pattern-either:
+      - pattern: 'jwt.decode(..., options={..., "verify_signature": False, ...}, ...)'
+      - pattern: jwt.decode(..., verify=False, ...)
+      - pattern: jwt.decode(..., algorithms=[..., "none", ...], ...)
+      - pattern: jwt.decode(..., algorithms=[..., "None", ...], ...)
+      - pattern: jwt.decode(..., algorithms=[..., "NONE", ...], ...)
+    message: >
+      Security (JWT Bypass): JWT signature verification is disabled or permits the 'none'
+      algorithm. Enforce cryptographic verification with an explicit key and algorithm allowlist
+      via jwt.decode(token, key, algorithms=["RS256"]) and options={"verify_signature": True}.
+    severity: ERROR
+    metadata:
+      category: security
+      cwe: "CWE-347: Improper Verification of Cryptographic Signature"
+      technology: [python, fastapi]
+
+  - id: vendor-python-jwt-unverified-header
+    languages: [python]
+    paths:
+      include:
+        - "src/**"
+        - "scripts/**"
+      exclude:
+        - "tests/**"
+        - "**/tests/**"
+        - "**/test_*.py"
+        - "**/*_test.py"
+        - "evals/**"
+        - "**/evals/**"
+        - ".agents/**"
+        - "**/.agents/**"
+    pattern: jwt.get_unverified_header(...)
+    message: >
+      Security (JWT Unverified Header): jwt.get_unverified_header(token) reads attacker-controlled
+      JOSE header claims before signature verification. Use it solely to look up a pinned JWKS
+      key by 'kid', then verify via jwt.decode(token, signing_key.key, algorithms=["RS256"]).
+    severity: WARNING
+    metadata:
+      category: security
+      cwe: "CWE-347: Improper Verification of Cryptographic Signature"
+      technology: [python, fastapi]
+
+  - id: vendor-python-unsafe-deserialization
+    languages: [python]
+    paths:
+      include:
+        - "src/**"
+        - "scripts/**"
+      exclude:
+        - "tests/**"
+        - "**/tests/**"
+        - "**/test_*.py"
+        - "**/*_test.py"
+        - "evals/**"
+        - "**/evals/**"
+        - ".agents/**"
+        - "**/.agents/**"
+    pattern-either:
+      - pattern: marshal.loads(...)
+      - pattern: marshal.load(...)
+      - pattern: shelve.open(...)
+      - pattern: dill.loads(...)
+      - pattern: dill.load(...)
+      - pattern: cloudpickle.loads(...)
+      - pattern: jsonpickle.decode(...)
+    message: >
+      Security (Unsafe Deserialization): deserializing untrusted data with marshal, shelve, dill,
+      cloudpickle, or jsonpickle can execute arbitrary code. Parse untrusted payloads with
+      json.loads(payload) and validate against a schema via Model.model_validate_json(payload).
+    severity: ERROR
+    metadata:
+      category: security
+      cwe: "CWE-502: Deserialization of Untrusted Data"
+      technology: [python]
+
+  - id: vendor-python-timing-unsafe-secret-compare
+    languages: [python]
+    paths:
+      include:
+        - "src/**"
+        - "scripts/**"
+      exclude:
+        - "tests/**"
+        - "**/tests/**"
+        - "**/test_*.py"
+        - "**/*_test.py"
+        - "evals/**"
+        - "**/evals/**"
+        - ".agents/**"
+        - "**/.agents/**"
+    patterns:
+      - pattern-either:
+          - pattern: $SECRET == $OTHER
+          - pattern: $OTHER == $SECRET
+          - pattern: $SECRET != $OTHER
+          - pattern: $OTHER != $SECRET
+      - pattern-not: $A == None
+      - pattern-not: $A != None
+      - pattern-not: None == $A
+      - pattern-not: None != $A
+      - pattern-not: '$A == ""'
+      - pattern-not: '$A != ""'
+      - pattern-not: '"" == $A'
+      - pattern-not: '"" != $A'
+      - pattern-not: '$A == b""'
+      - pattern-not: '$A != b""'
+      - pattern-not: 'b"" == $A'
+      - pattern-not: 'b"" != $A'
+      - pattern-not: $A == True
+      - pattern-not: $A != True
+      - pattern-not: $A == False
+      - pattern-not: $A != False
+      - pattern-not: _sha256(...) == $A
+      - pattern-not: _sha256(...) != $A
+      - pattern-not: $A == _sha256(...)
+      - pattern-not: $A != _sha256(...)
+      - metavariable-regex:
+          metavariable: $SECRET
+          regex: '^(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?i:(?![A-Za-z0-9_]*_(?:name|names|provider|providers|id|ids|algo|algorithm|algorithms|type|types|path|paths|url|urls|uri|header|headers|env|envs|prefix|prefixes|format|formats|file|files|dir|address|addr|field|fields|len|length|count|version|enabled|required|ttl|mode|scope|status)$)(?:[A-Za-z0-9_]*_)?(?:api_key|secret_key|private_key|signing_key|hmac_key|shared_key|master_key|auth_key|webhook_secret|signing_secret|client_secret|shared_secret|jwt_secret|app_secret|secret|password|passwd|expected_hmac|hmac_sig|hmac_digest|hmac|access_token|auth_token|api_token|bearer_token|refresh_token|session_token|csrf_token|secret_token|token_hash|password_hash|passwd_hash|secret_hash|signature|digest|mac)(?:_[A-Za-z0-9_]*)?)$'
+    message: >
+      Security (Timing Side-Channel): comparing secrets, API keys, passwords, tokens, or MAC
+      digests with == or != leaks byte-by-byte timing differences. Replace direct equality checks
+      with hmac.compare_digest(a, b) or secrets.compare_digest(a, b).
+    severity: ERROR
+    metadata:
+      category: security
+      cwe: "CWE-208: Observable Timing Discrepancy"
+      technology: [python, fastapi]

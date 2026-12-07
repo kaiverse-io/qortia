@@ -1,15 +1,12 @@
 default_install_hook_types: [pre-commit, commit-msg, pre-push]
 
 repos:
-  # Secret scanning — blocks leaks before they hit the remote
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.21.2
     hooks:
       - id: gitleaks
+        args: ["--redact"]
 
-  # Python lint, format and types — the project's own uv-locked tools and pyproject config,
-  # exactly what `just ci-lint` runs. Mirror repos (ruff-pre-commit, mirrors-mypy) pinned their
-  # own older versions and ran mypy non-strict, so a commit could pass here and fail CI.
   - repo: local
     hooks:
       - id: ruff
@@ -28,8 +25,12 @@ repos:
         language: system
         types: [python]
         pass_filenames: false
+      - id: anti-slop
+        name: check-anti-slop (AST, comment ratchet, Markdown sprawl)
+        entry: python3 scripts/check_anti_slop.py
+        language: system
+        pass_filenames: false
 
-  # Shell scripts — same pinned shellcheck `just ci-lint` runs
   - repo: local
     hooks:
       - id: shellcheck
@@ -38,20 +39,25 @@ repos:
         language: system
         types: [shell]
 
-  # Dockerfile linting
   - repo: https://github.com/hadolint/hadolint
     rev: v2.12.0
     hooks:
       - id: hadolint-docker
 
-  # Conventional commits
   - repo: https://github.com/commitizen-tools/commitizen
     rev: v3.29.0
     hooks:
       - id: commitizen
         stages: [commit-msg]
 
-  # Block direct pushes to main/master locally (defense-in-depth for GitHub Free private repos)
+  - repo: local
+    hooks:
+      - id: no-co-authored-by
+        name: reject Co-authored-by trailers
+        entry: python3 -c 'import pathlib,re,sys; sys.exit(1 if re.search(r"(?im)^Co-authored-by:", pathlib.Path(sys.argv[1]).read_text()) else 0)'
+        language: system
+        stages: [commit-msg]
+
   - repo: local
     hooks:
       - id: no-push-main
@@ -62,14 +68,12 @@ repos:
         always_run: true
         stages: [pre-push]
 
-  # Dependency vulnerability scan (runs on push, not commit — slow)
   - repo: https://github.com/google/osv-scanner
-    rev: v1.9.1
+    rev: v2.0.3
     hooks:
       - id: osv-scanner
         stages: [pre-push]
 
-  # Architecture boundary enforcement (slot — fill .importlinter)
   - repo: local
     hooks:
       - id: import-linter
@@ -79,12 +83,10 @@ repos:
         types: [python]
         pass_filenames: false
 
-  # Custom semantic rules (opengrep — self-weakening guard + project rules)
   - repo: local
     hooks:
       - id: opengrep
         name: opengrep (self-weakening + project rules)
-        # Requires opengrep in PATH — installed by .devcontainer/post-create.sh
         entry: bash -c 'command -v opengrep >/dev/null 2>&1 || { echo "opengrep required — run .devcontainer/post-create.sh"; exit 1; }; opengrep scan --config .opengrep/rules/ . --error --severity ERROR'
         language: system
         pass_filenames: false

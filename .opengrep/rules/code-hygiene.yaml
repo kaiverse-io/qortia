@@ -1,0 +1,64 @@
+rules:
+  - id: no-blocking-sleep-in-async
+    languages: [python]
+    patterns:
+      - pattern-inside: |
+          async def $FUNC(...):
+            ...
+      - pattern: time.sleep(...)
+    message: >
+      Blocking time.sleep() inside async function stalls the event loop.
+      Use an event-driven primitive or backoff adapter instead.
+    severity: ERROR
+    metadata:
+      category: correctness
+      technology: [python, asyncio]
+
+  - id: no-bare-except
+    languages: [python]
+    pattern: |
+      try:
+        ...
+      except:
+        ...
+    message: >
+      Bare except: catches SystemExit, KeyboardInterrupt, and BaseException.
+      Catch the narrowest expected exception subclass instead.
+    severity: ERROR
+    metadata:
+      category: correctness
+      technology: [python]
+
+  - id: no-hack-or-workaround-comments
+    languages: [generic]
+    paths:
+      include:
+        - "src/**"
+    pattern-regex: '(?i)#\s*(HACK|WORKAROUND)\s*:'
+    message: >
+      Remove # HACK: / # WORKAROUND: shortcuts in src/ — fix the root cause
+      or cite a tracked issue/ADR instead of leaving silent workarounds.
+    severity: ERROR
+    metadata:
+      category: maintainability
+      technology: [python]
+
+  - id: hot-path-no-io-or-sleep
+    languages: [python]
+    paths:
+      include:
+        - "src/**/*.hot.py"
+    pattern-either:
+      - pattern: time.sleep(...)
+      - pattern: asyncio.sleep(...)
+      - pattern: subprocess.$F(...)
+      - pattern: open(...)
+      - pattern: pathlib.Path(...).read_text(...)
+      - pattern: pathlib.Path(...).write_text(...)
+    message: >
+      Files named `*.hot.py` mark latency-critical hot paths: blocking I/O, sleeps,
+      and subprocess calls are forbidden here. Preload data at the boundary instead.
+    severity: ERROR
+    metadata:
+      category: performance
+      technology: [python]

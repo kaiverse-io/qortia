@@ -1,146 +1,51 @@
 ---
 kind: agent-context
 status: active
-last_reviewed: <!-- update when reviewing -->
+last_reviewed: "2026-12-07"
 ---
 
 # Qortia — Agent Context
 
-> **Canonical agent context** (AGENTS.md open standard — Linux Foundation AAIF).
-> `CLAUDE.md` imports this file (`@AGENTS.md`), and Codex reads it directly. Update here only.
+> Canonical context (`CLAUDE.md` imports `@AGENTS.md`; Codex reads directly). Keep <=120 lines.
 
 Portable memory layer for AI agents (standalone FastAPI + Postgres/pgvector).
 
-> **Doc authority:** [`ARCHITECTURE.md`](ARCHITECTURE.md) and
-> [`docs/index.md`](docs/index.md) describe current behavior.
-> Host-platform extraction dumps live under
-> [`docs/archive/extraction/`](docs/archive/extraction/) — historical only.
-> See [`docs/decisions/adrs/adr-001-standalone-extraction.md`](docs/decisions/adrs/adr-001-standalone-extraction.md).
+> **Doc authority:** [`ARCHITECTURE.md`](ARCHITECTURE.md) and [`docs/index.md`](docs/index.md) describe current behavior; [`docs/archive/extraction/`](docs/archive/extraction/) is historical only ([ADR-001](docs/decisions/adrs/adr-001-standalone-extraction.md)).
 
-## Project structure
-
-```
-ARCHITECTURE.md                  — component docs; just ci-arch enforces coverage (see below)
-CONSTITUTION.md                  — non-negotiable operating invariants (CODEOWNERS-protected)
-OUTCOMES.md                      — what success means: North Star, KPIs, guardrail counter-metrics (source of truth for `just verify`)
-src/qortia/   — application source (see import contracts in .importlinter)
-tests/                           — pytest suite; tests/boundary/ = behaviour contracts that survive a rewrite (slot)
-prompts/                         — versioned prompt artifacts (never inline — see prompts/README.md)
-evals/                           — dev-agent evals: skill ablation gate, pass^k, cost per pass (`just eval-gate`; see evals/README.md)
-docs/tutorials/                  — learning-oriented guides
-docs/how-to/                     — task-oriented recipes (review-agent-changes.md: who reviews agent PRs)
-docs/feature-map.md              — feature → entry point → code → tests; start here to find where to change
-docs/reference/                  — API / config reference
-docs/explanation/                — concepts, theory, and customers.md (ICP & discovery log)
-docs/decisions/adrs/             — MADR decision records
-.opengrep/rules/                 — custom semantic lint rules (self-weakening + prompts-as-code + project)
-.agents/skills/                  — reusable agent skills (SKILL.md open standard; .claude/skills/ symlinks here)
-.mcp.json                        — the only MCP servers agents may use here; reviewed (CODEOWNERS)
-.agents/memory/                  — project lessons agents write on purpose; git-tracked, so public if the repo is
-```
-
-## Hard rules
+## Hard rules & invariants
 
 - Enforce [CONSTITUTION.md](CONSTITUTION.md) (evidence hierarchy, blind review, safety veto, truthful bargaining).
+- [OUTCOMES.md](OUTCOMES.md) & `docs/explanation/customers.md` define target users, KPIs, and `just verify` checks (`docs/how-to/review-agent-changes.md`).
 <!-- ── PROJECT INVARIANTS SLOT ────────────────────────────────────────────── -->
 - Tenant-scoped DB access goes through `qortia.db.tenant_transaction` (RLS GUCs).
 - Auth is API-key + `X-Agent-Id` — no JWT, no Vault, no host IDP in this repo.
-- Embeddings go through `qortia.embeddings` only; run `qortia-worker` / `just worker`
-  alongside the API (`docs/how-to/embeddings.md`). Model/dim via
-  `QORTIA_EMBEDDING_MODEL` / `QORTIA_EMBEDDING_DIMENSION` (defaults `bge-m3` / `1024`).
+- Embeddings go through `qortia.embeddings` only; run `qortia-worker` / `just worker` alongside the API (`docs/how-to/embeddings.md`). Model/dim via `QORTIA_EMBEDDING_MODEL` / `QORTIA_EMBEDDING_DIMENSION` (`bge-m3` / `1024`).
 - `ARCHITECTURE.md` wins over archived extraction docs on conflict.
 - New significant decisions → MADR under `docs/decisions/adrs/` (never append to the archive ADR dump).
 <!-- ─────────────────────────────────────────────────────────────────────── -->
 
-## How to work here
+## Rule-to-enforcer map
 
-- `just test-fast <paths>` (or `uv run pytest <paths>`) during iteration — skips the
-  whole-package coverage floor so targeted single-file runs pass fast.
-- `just ci` after each logical change — it is exactly what CI runs: lint, type-check, import
-  boundaries, shell lint, file-size and gate-integrity checks, tests (`just ci-test`, which
-  enforces `--cov-fail-under`), docs links, architecture coverage. Don't invent a second linter
-  run; fix what `just ci` reports.
-- `just verify` before saying a task is done. It starts as `just ci`; the project extends it with
-  what "ran it like a user" means here, as defined in [OUTCOMES.md](OUTCOMES.md) (KPIs and
-  guardrail counter-metrics); fill its slots on day 0 and run `/product-discovery` before building
-  new user-facing features.
-- `just clean` to clear `.pytest_cache`, `.ruff_cache`, `.mypy_cache`, `.coverage*`, and build
-  artifacts. In containers, `/tmp` is often RAM-backed `tmpfs`: keep large scratch files out of
-  `/tmp` (or delete them in test/module teardown); `tmp_path_retention_policy = "failed"` keeps
-  only the last failed test's temp dir.
-- `just fmt` to auto-format (ruff format + ruff check --fix).
-- `just sync` after changing `pyproject.toml`.
-- Conventional commits enforced: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`.
-- All significant decisions → MADR ADR in `docs/decisions/adrs/` first.
-- Coverage ratchet: `fail_under` in `[tool.coverage.report]` (and matching
-  `--cov-fail-under` in `just ci-test`) — only ever increase it. Initial floor is
-  stamped from the Copier answer `coverage_fail_under` (per package via
-  `python_package_name` as the cov target); raise both values together after measuring.
+| Rule | Enforced by |
+|---|---|
+| Architecture layers, `_private` boundaries, vendor-free `core/` (even `TYPE_CHECKING`) | `importlinter:layered-architecture`, `importlinter:pure-core-no-vendor-sdks`, `just:ci-arch` |
+| Anti-slop: real assertions, <=8% prose comments, no stray `.md`, rationale on suppressions | `script:scripts/check_anti_slop.py`, `opengrep:agent-no-bare-noqa`, `opengrep:agent-no-bare-type-ignore` |
+| Prompts >=200 chars stored in `prompts/` (12FA F2) | `opengrep:no-inline-prompt-literals` |
+| Conventional Commits, zero `Co-authored-by` trailers, no direct `main` push, no `--no-verify` | `just:_ci-commits`, `script:scripts/check-no-push-main.sh`, `script:scripts/workflow_guard.py`, `opengrep:agent-no-skip-verify` |
+| Feature map paths/test-nodes/CLI subcommands & formal `sync_commit` freshness | `just:_ci-feature-map`, `script:scripts/check_formal_models.py` |
+| Coverage floor & workflow gate parity | `just:_ci-gate-integrity` |
+| Significant architectural trade-offs recorded in `docs/decisions/adrs/` before code | [judgment] |
 
-## Architecture documentation
+## Workflow & memory
 
-Every top-level module or package directly under `src/qortia/` needs a
-matching `## <Name>` section in `ARCHITECTURE.md`: purpose, public interface, dependencies, and
-— if its internal flow isn't obvious from the name — a small ASCII/Unicode box diagram in a
-plain (untagged) fenced code block. Hand-drawn, not Mermaid: a diagram you redraw in the same PR
-as the code change, not a separate rendering step.
-
-`ARCHITECTURE.md` carries two diagrams above the per-component sections: the **System
-Overview** (runtime view — data/control flow, external services included) and the **Component
-Diagram** (static view — one box per top-level component, an arrow wherever one imports
-another; it should agree with `.importlinter`). Redraw the Component Diagram in the same PR that
-adds, removes or re-wires a component.
-
-- `just ci-arch` blocks CI if a component has no section, or no box in the Component Diagram —
-  mechanical presence only.
-- It does **not** verify the content still matches the code. Run `/arch-review`
-  (`.agents/skills/arch-review/SKILL.md`) periodically, or after a PR that changes a documented
-  component's behavior, to catch drift the coverage check can't see.
-- Add the component's section and its Component Diagram box in the **same PR** that adds the
-  component — don't defer it.
-
-## Agent-memory convention
-
-After a significant multi-step task, save reusable learnings to `.agents/memory/`. It is
-git-tracked and travels with the repo, so treat it as **public**: project lessons only
-(decisions, gotchas, conventions), never personal context, preferences, budgets or secrets.
-
-Claude Code's own auto-memory (`~/.claude/projects/<project-slug>/memory/`) is separate and
-private to the machine; it is not linked into the repo. It does not survive a remote or cloud
-container rebuild, so write anything worth keeping to `.agents/memory/` on purpose.
-
-When you hit friction (a command that needed a retry, a doc or skill step that was wrong, a
-gotcha), append an entry to `.agents/memory/papercuts.md`: what you tried, what you expected,
-what happened, a suggested fix, and the file or skill involved. Describe the project, never the
-operator. `/dev-coach` reads it and clears the entries it has acted on.
-
-One file per insight; `MEMORY.md` index (one line per entry). This prevents knowledge
-loss across sessions and feeds the coaching loop (Factor 2/3 of 12-factor-agents).
+- **Inner loop**: `just test-fast <paths>` + `uv run ruff check <paths>` + `just preflight` (<1s local static gate).
+- **Pre-handoff**: `just verify` (or `just ci-remote` on cloud runners). Never claim done on red/cancelled CI; keep large scratch files out of `/tmp`.
+- `.agents/memory/` is git-tracked and **public** (`just:_ci-memory`): project lessons only (`MEMORY.md` index; never personal context or secrets). Log friction to `.agents/memory/papercuts.md` for `/dev-coach` to encode into deterministic checks.
 
 <!-- cockpit-section:start (kept in sync with chassis's own root AGENTS.md — see justfile ci-lint) -->
 ## AI-usage cockpit & coaching
 
-Detail: [docs/explanation/harness-and-cockpit.md](docs/explanation/harness-and-cockpit.md)
-(per-harness safety config for Claude Code, Codex and goose, and the cockpit tools).
-
-- The safety floor is CI and git, which apply to every harness. Per-harness config
-  (`.claude/settings.json`, `.codex/`, goose's `GOOSE_MODE`) takes effect only after a human
-  trusts the project in that harness; stamping it is necessary, never sufficient.
-- `just metrics` (cost/burn by project, model, task) and `just monitor` (live context %, tokens,
-  rate limits) are devcontainer tools. graphify and `ctx` exist only where installed; the
-  session-start hook states which are present.
-- `/dev-coach` — run periodically, or right after a corrected mistake, to turn the correction
-  into a durable AGENTS.md rule. See `.agents/skills/dev-coach/SKILL.md`.
-
+- Detail: [docs/explanation/harness-and-cockpit.md](docs/explanation/harness-and-cockpit.md). Harness sandboxes require human trust; CI + git remain the floor.
+- `just metrics` / `just monitor` run inside devcontainers; the session-start hook reports whether `graphify` and `ctx` are present.
+- Run `/dev-coach` periodically (or after corrections) to promote `.agents/memory/papercuts.md` lessons into deterministic checks first and `AGENTS.md` last.
 <!-- cockpit-section:end -->
-
-## Forbidden patterns — never do these
-
-- `git commit --no-verify` — fix the violation, never skip the gate.
-- Inline prompt literals (200+ chars) — move to `prompts/` and load at runtime.
-- Bare `# noqa` or `# type: ignore` without a specific code and reason.
-- Hardcode secrets — use `.env` (gitignored) and `.env.example` as the template.
-- Lower the coverage floor (`fail_under` or `--cov-fail-under`) — raise both together.
-- `continue-on-error: true` in CI to silence a failing step.
-- `pre-commit uninstall` — the hooks are the guardrails, not obstacles.
-- Commit to `main` without CI green.

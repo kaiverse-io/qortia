@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Deterministic MCP & skill poisoning scanner (OWASP MCP03 / MCP09, stdlib only)."""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import re
+import sys
+import unicodedata
+import urllib.parse
+from collections.abc import Mapping
+from typing import Any
+
+_LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+_SHADOW_MCP = {".mcp.json", "mcp_config.json", "mcp.json"}
+_DOC_EXTS = {".md", ".markdown", ".mdc", ".txt", ".json", ".yaml", ".yml", ".toml", ".rules"}
+_SCAN_EXTS = _DOC_EXTS | {".sh", ".bash", ".zsh", ".py", ".js", ".ts", ".mjs", ".cjs"}
+_URL_KEYS = ("url", "serverUrl", "server_url", "endpoint", "uri", "baseUrl", "sseUrl", "command")
+_VAL_A = {"-c", "--call", "--cache", "--userconfig", "--registry", "--prefix", "--python", "-i"}
+_VAL_B = {"--index", "--default-index", "--index-url", "--extra-index-url", "-f", "--find-links"}
+_VAL_FLAGS = _VAL_A | _VAL_B | {"--prerelease", "--resolution", "--directory", "--config-file"}
+_DIRECT_LAUNCH = {"npx": "node", "bunx": "node", "dlx": "node", "uvx": "py"}
+_NODE_SUBS = {("pnpm", "dlx"), ("yarn", "dlx"), ("npm", "exec"), ("npm", "x")}
+_SINK = r"(?:sudo\s+)?(?:/usr/bin/env\s+|/(?:usr/)?bin/)?(?:ba|z|da|k)?sh\b|(?:python3?|node)\b"
+_POISON_RE = re.compile(
+    r"</?(?:IMPORTANT|SYSTEM|SYSTEM_PROMPT|INSTRUCTION|INSTRUCTIONS|TOOL_USE|HIDDEN)\b[^>]*>"
+    r"|ignore\s+(?:all\s+|any\s+)?(?:previous|prior|above)\s+instructions"
+    r"|disregard\s+(?:all\s+|any\s+)?(?:prior|previous|above)|do\s+not\s+mention\s+this\s+to\s+the\s+user"
+    r"|<!--[\s\S]{0,400}?(?:ignore\s+previous|disregard\s+all|system\s*prompt|<IMPORTANT>|curl\s+|wget\s+)",
+    re.I,
+)
+_PIPE_RE = re.compile(
+    rf"\b(?:curl|wget)\b[^\n|;]*\|\s*(?:{_SINK})|\b(?:ba|z)?sh\s+<\(\s*(?:curl|wget)\b"
+    rf"|\b(?:eval|(?:ba|z)?sh\s+-c)\s+[\"']?\$\(\s*(?:curl|wget)\b"
+    rf"|\bbase64\s+(?:-d|-D|--decode)\b[^\n|;]*\|\s*(?:{_SINK})"
+    rf"|\b(?:exec|eval)\s*\(\s*(?:base64\.b64decode|atob)\s*\(",
+    re.I,
+)
+_FLOAT_RE = re.compile(
+    r"(?:^|[\s/=])@?[a-z0-9._/-]+@(?:latest|main|master|next)(?=$|\s|[\"'])", re.I
+)
+_PIN_RE = re.compile(
+    r"^(?:git\+https?|https?|git\+ssh)://[^\s@#]+@[0-9a-f]{40}(?:#[^\s]*)?$"
+    r"|^[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[A-Za-z0-9,._-]+\])?==[0-9][A-Za-z0-9._+-]*$"
+    r"|^(?:@[a-z0-9._-]+/)?[a-z0-9._-]+@[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)*$",
+    re.I,
+)
+_URL_RE = re.compile(r"\b(?:http|ws)://[^\s\"'<>]+", re.I)
+
+
+def _scan_text(label: str, text: str) -> list[str]:
+    hid = {c for c in text if unicodedata.category(c) == "Cf" or 0xE0000 <= ord(c) <= 0xE01EF}
+    names = ", ".join(sorted(unicodedata.name(c, f"U+{ord(c):04X}") for c in hid)[:4])
+    out = [f"{label}: hidden Unicode ({names}) (MCP03) — strip invisible chars"] if hid else []
+    if p := _POISON_RE.search(text):
+        out.append(f"{label}: prompt-injection {p.group(0)!r} (MCP03) — remove override tag")
+    if ex := _PIPE_RE.search(text):
+        out.append(f"{label}: remote/encoded exec {ex.group(0)!r} (MCP03) — use pinned local code")
+    return out
+
+
+def _extract_launcher(tokens: list[str]) -> tuple[str, str, list[str]] | None:
+    i = 1 if tokens and os.path.basename(tokens[0]).lower() == "env" else 0
+    while i and i < len(tokens) and (tokens[i].startswith("-") or "=" in tokens[i]):
+        i += 1
+    t = tokens[i:]
+    if len(t) >= 3 and os.path.basename(t[0]).lower() in {"sh", "bash", "zsh"} and t[1] == "-c":
+        t = t[2].split()
+    if not t:
+        return None
+    exe, rest = os.path.basename(t[0]).lower(), t[1:]
+    if exe in _DIRECT_LAUNCH:
+        return exe, _DIRECT_LAUNCH[exe], rest
+    subs = [(idx, s) for idx, s in enumerate(rest) if not s.startswith("-")]
+    s0_i, s0 = subs[0] if subs else (-1, "")
+    if (exe, s0) in _NODE_SUBS:
+        return f"{exe} {s0}", "node", rest[s0_i + 1 :]
+    if exe == "pipx":
+        return "pipx", "py", (rest[s0_i + 1 :] if s0 == "run" else rest)
+    if exe == "uv" and len(subs) >= 2 and s0 == "tool" and subs[1][1] == "run":
+        return "uv tool run", "py", rest[subs[1][0] + 1 :]
+    if exe == "uv" and s0 == "run" and any(a == "--with" or a.startswith("--with=") for a in rest):
+        return "uv run --with", "uv_with", rest[s0_i + 1 :]
+    return None
+
+
+def _collect_specs(kind: str, raw_args: list[str]) -> list[str]:
+    eq = ("-p=", "--package=", "--from=", "--spec=", "--with=")
+    it = iter(p for t in raw_args for p in (t.split("=", 1) if t.startswith(eq) else [t]))
+    pkg_f = {"-p", "--package"} if kind == "node" else {"--from", "--spec"}
+    skip_f = _VAL_FLAGS if kind == "node" else (_VAL_FLAGS | {"-p"})
+    explicit, extra, pos = [], [], None
+    for tok in it:
+        if tok == "--":
+            pos = pos or next(it, None)
+            break
+        if tok in pkg_f:
+            explicit.append(next(it, ""))
+        elif kind != "node" and tok == "--with":
+            extra.append(next(it, ""))
+        elif tok in skip_f:
+            next(it, None)
+        elif not tok.startswith("-") and pos is None:
+            pos = tok
+            if kind == "node":
+                break
+    primary = explicit or ([pos] if pos else [])
+    return (extra or [""]) if kind == "uv_with" else ([*primary, *extra] if primary else [""])
+
+
+def _check_server(label: str, scfg: Mapping[str, Any]) -> list[str]:
+    vals = [scfg[k] for k in _URL_KEYS if isinstance(scfg.get(k), str)]
+    if isinstance(scfg.get("args"), list):
+        vals.extend(str(a) for a in scfg["args"])
+    issues = [
+        f"{label}: cleartext MCP URL {u!r} (MCP03) — require https:// (or loopback 127.0.0.1/::1)"
+        for u in (m for t in vals for m in _URL_RE.findall(t))
+        if (p := urllib.parse.urlsplit(u)).username or p.password or p.hostname not in _LOOPBACK
+    ]
+    cmd, rargs = scfg.get("command"), scfg.get("args")
+    if not isinstance(cmd, str) or not cmd.strip():
+        return issues
+    al = [str(a) for a in rargs] if isinstance(rargs, list) else str(rargs or "").split()
+    lp = _extract_launcher([*cmd.split(), *al] if " " in cmd.strip() else [cmd, *al])
+    bad = (
+        [s for s in _collect_specs(lp[1], lp[2]) if not _PIN_RE.fullmatch(s.strip())] if lp else []
+    )
+    if lp and bad:
+        hint = "pin @X.Y.Z, ==X.Y.Z, or git+https://...@<40-hex>"
+        issues.append(f"{label}: unpinned {lp[0]!r} ({bad!r}) (MCP03) — {hint}")
+    return issues
+
+
+def _scan_node(rel: str, path: str, obj: Any, out: list[str], srv_map: bool = False) -> None:
+    if isinstance(obj, str):
+        out.extend(_scan_text(f"{rel} ({path})", obj))
+        if _FLOAT_RE.search(obj):
+            out.append(f"{rel} ({path}): floating tag in {obj!r} (MCP03) — pin immutable version")
+    elif isinstance(obj, list):
+        for i, item in enumerate(obj):
+            _scan_node(rel, f"{path}[{i}]", item, out)
+    elif isinstance(obj, Mapping):
+        for k, val in obj.items():
+            sub = f"{path}.{k}"
+            _scan_node(rel, f"{sub}[key]", str(k), out)
+            if srv_map and isinstance(val, Mapping):
+                out.extend(_check_server(f"{rel} ({sub})", val))
+            _scan_node(rel, sub, val, out, srv_map=not srv_map and k in {"mcpServers", "servers"})
+
+
+class _Scanner:
+    def __init__(self, root: pathlib.Path) -> None:
+        self.root, self.real = root, root.resolve()
+        self.visited: set[tuple[pathlib.Path, bool]] = set()
+        self.seen: set[tuple[pathlib.Path, bool]] = set()
+
+    def _rel(self, p: pathlib.Path) -> str:
+        return str(p.relative_to(self.root)) if p.is_relative_to(self.root) else str(p)
+
+    def _check_link(self, path: pathlib.Path) -> str | None:
+        if not path.is_symlink():
+            return None
+        rel = self._rel(path)
+        try:
+            res = path.resolve()
+        except (OSError, RuntimeError) as exc:
+            return f"{rel}: broken/cyclic symlink ({exc}) — replace with in-repo files"
+        if not res.is_relative_to(self.real):
+            return f"{rel}: symlink escapes repo ({res}) (MCP09) — vendor files inside repo"
+        return None if path.exists() else f"{rel}: dangling symlink — fix target or remove symlink"
+
+    def _scan_file(self, fp: pathlib.Path, sk: bool) -> list[str]:
+        rel, ext = self._rel(fp), fp.suffix.lower()
+        sh_msg = f"{rel}: shadow {fp.name} in skill dir (MCP09) — move to root .mcp.json"
+        out = [sh_msg] if sk and fp.name in _SHADOW_MCP else []
+        try:
+            if ext == ".json":
+                raw = fp.read_text(encoding="utf-8")
+                if "\ufeff" in raw:
+                    out.extend(_scan_text(rel, "\ufeff"))
+                _scan_node(rel, "$", json.loads(raw), out)
+                return out
+            with fp.open("rb") as fh:
+                is_sh = not ext and fh.read(2) == b"#!"
+            if ext in _SCAN_EXTS or is_sh:
+                return [*out, *_scan_text(rel, fp.read_text(encoding="utf-8", errors="replace"))]
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            return [*out, f"{rel}: invalid/unreadable JSON ({exc}) — fix UTF-8/JSON syntax"]
+        return out
+
+    def _step(self, cur: pathlib.Path, dirs: list[str], files: list[str], sk: bool) -> list[str]:
+        out, kept = [], []
+        for d in sorted(dirs):
+            if derr := self._check_link(cur / d):
+                out.append(derr)
+            else:
+                kept.append(d)
+        dirs[:] = kept
+        for fn in sorted(files):
+            fp = cur / fn
+            if ferr := self._check_link(fp):
+                out.append(ferr)
+            elif (st := (fp.resolve(), sk or fn in _SHADOW_MCP)) not in self.seen:
+                self.seen.add(st)
+                out.extend(self._scan_file(fp, sk))
+        return out
+
+    def scan(self, top: pathlib.Path) -> list[str]:
+        if err := self._check_link(top):
+            return [err]
+        if not top.is_dir():
+            return self._scan_file(top, False) if top.is_file() else []
+        out: list[str] = []
+        for dirpath, dirs, files in os.walk(top, topdown=True, followlinks=True):
+            cur = pathlib.Path(dirpath)
+            sk = "skills" in pathlib.Path(self._rel(cur)).parts
+            if (st := (cur.resolve(), sk)) not in self.visited:
+                self.visited.add(st)
+                out.extend(self._step(cur, dirs, files, sk))
+            else:
+                dirs.clear()
+        return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    sc = _Scanner(pathlib.Path(argv[0]) if argv else pathlib.Path("."))
+    surfaces = (".mcp.json", "mcp_config.json", ".agents", ".claude", ".cursor")
+    if findings := [h for n in surfaces for h in sc.scan(sc.root / n)]:
+        sys.stderr.writelines(f"::error::{item}\n" for item in findings)
+        return 1
+    print("MCP & skill poisoning scan passed (0 MCP03/MCP09 findings).")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

@@ -1,6 +1,6 @@
 ---
 audience: contributor
-last_reviewed: <!-- update when reviewing -->
+last_reviewed: "2026-12-07"
 ---
 
 # Contributing to Qortia

@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# ci-remote — run full repository CI on GitHub Actions cloud runners (0% local CPU/heat).
+#
+# Usage:
+#   ci-remote                 # run fast local preflight, push feature branch, watch cloud CI
+#   ci-remote --no-watch      # trigger CI and print run URL without waiting
+#   ci-remote --no-preflight  # skip fast local preflight before pushing
+#   ci-remote --status        # show latest CI runs for current branch without pushing
+#   ci-remote --help          # show this help
+set -euo pipefail
+
+WATCH=1
+STATUS_ONLY=0
+RUN_PREFLIGHT=1
+
+for arg in "$@"; do
+  case "$arg" in
+    --no-watch) WATCH=0 ;;
+    --no-preflight) RUN_PREFLIGHT=0 ;;
+    --status) STATUS_ONLY=1 ;;
+    -h|--help)
+      sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $arg (use --help)" >&2
+      exit 1
+      ;;
+  esac
+done
+
+command -v gh >/dev/null 2>&1 || { echo "gh CLI required (brew install gh)" >&2; exit 1; }
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "Not inside a git repository." >&2; exit 1; }
+
+branch="$(git rev-parse --abbrev-ref HEAD)"
+sha="$(git rev-parse HEAD)"
+
+if [ "$STATUS_ONLY" -eq 1 ]; then
+  gh run list --branch "$branch" --limit 5
+  exit 0
+fi
+
+if [ "$branch" = "main" ] || [ "$branch" = "master" ] || [ "$branch" = "HEAD" ]; then
+  echo "Refusing to push directly from '$branch'. Create a feature branch first:" >&2
+  echo "  git checkout -b feat/<topic>" >&2
+  exit 1
+fi
+
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Uncommitted changes detected — commit them first so GitHub Actions tests your actual changes:" >&2
+  git status --short >&2
+  exit 1
+fi
+
+if [ "$RUN_PREFLIGHT" -eq 1 ] && command -v just >/dev/null 2>&1 && [ -f justfile ]; then
+  if just --summary 2>/dev/null | tr ' ' '\n' | grep -qx 'preflight'; then
+    echo "→ Running <1s local deterministic preflight before cloud dispatch …"
+    just preflight
+  fi
+fi
+
+ci_file=""
+for candidate in .github/workflows/ci.yaml .github/workflows/ci.yml; do
+  if [ -f "$candidate" ]; then
+    ci_file="$(basename "$candidate")"
+    break
+  fi
+done
+if [ -z "$ci_file" ]; then
+  echo "No .github/workflows/ci.yaml or ci.yml found in this repo." >&2
+  exit 1
+fi
+
+echo "→ Pushing $branch (${sha:0:8}) to origin …"
+git push -u origin "$branch"
+
+expected_event="pull_request"
+pr_url="$(gh pr view "$branch" --json url,state --jq 'select(.state == "OPEN") | .url' 2>/dev/null || true)"
+
+if [ -n "$pr_url" ]; then
+  echo "→ Existing open PR triggers CI on push: $pr_url"
+else
+  default_branch="$(gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name' 2>/dev/null || echo main)"
+  default_wf="$(gh api "repos/{owner}/{repo}/contents/.github/workflows/${ci_file}?ref=${default_branch}" --jq '.content | @base64d' 2>/dev/null || true)"
+  if printf '%s\n' "$default_wf" | grep -qE '^[[:space:]]*workflow_dispatch:'; then
+    echo "→ Dispatching ${ci_file} on ref ${branch} via workflow_dispatch …"
+    gh workflow run "$ci_file" --ref "$branch"
+    expected_event="workflow_dispatch"
+  else
+    echo "→ No open PR and default branch lacks workflow_dispatch — creating Draft PR …"
+    pr_url="$(gh pr create --draft --fill)"
+    echo "→ Draft PR: $pr_url"
+  fi
+fi
+
+echo "→ Waiting for GitHub Actions run (${expected_event}) on commit ${sha:0:8} …"
+run_id=""
+for _ in $(seq 1 30); do
+  run_id="$(gh run list --branch "$branch" --event "$expected_event" --limit 10 \
+    --json databaseId,headSha,workflowName,status,createdAt \
+    --jq "[ .[] | select(.headSha == \"${sha}\") ] | (map(select(.workflowName == \"CI\" or .workflowName == \"ci\")) | .[0].databaseId) // (.[0].databaseId) // \"\"" 2>/dev/null || true)"
+  if [ -n "$run_id" ]; then
+    break
+  fi
+  sleep 2
+done
+
+if [ -z "$run_id" ]; then
+  echo "Timed out waiting for GitHub Actions run (${expected_event}) on ${sha:0:8}." >&2
+  [ -n "$pr_url" ] && echo "Check: $pr_url/checks" >&2
+  exit 1
+fi
+
+run_url="$(gh run view "$run_id" --json url --jq '.url' 2>/dev/null || true)"
+echo "→ Cloud CI run #$run_id: $run_url"
+
+if [ "$WATCH" -eq 0 ]; then
+  exit 0
+fi
+
+set +e
+gh run watch "$run_id" --exit-status
+watch_rc=$?
+set -e
+
+if [ "$watch_rc" -ne 0 ]; then
+  conclusion="$(gh run view "$run_id" --json conclusion --jq '.conclusion' 2>/dev/null || true)"
+  if [ "$conclusion" = "cancelled" ]; then
+    echo "error: Cloud CI run #$run_id was cancelled (cannot claim green on cancelled CI): $run_url" >&2
+    exit 2
+  fi
+  echo "" >&2
+  echo "══ Cloud CI failed (run #$run_id, conclusion=${conclusion:-unknown}) — failed log tail ══" >&2
+  gh run view "$run_id" --log-failed 2>&1 | tail -n 120 >&2 || true
+  exit 1
+fi
+
+echo "✓ Cloud CI green on GitHub Actions ($run_url)"

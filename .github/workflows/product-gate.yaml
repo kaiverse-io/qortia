@@ -4,17 +4,31 @@ on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
 
+concurrency:
+  group: product-gate-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   product-gate:
     name: Customer & Outcome check
+    if: >-
+      startsWith(github.event.pull_request.title, 'feat:') ||
+      startsWith(github.event.pull_request.title, 'feat(') ||
+      startsWith(github.event.pull_request.title, 'feat!:')
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Check Customer & Outcome link on feat PRs
         env:
@@ -43,23 +57,81 @@ jobs:
           if status != "active":
               print(
                   "::warning file=OUTCOMES.md::OUTCOMES.md is still status: draft while shipping a feat PR "
-                  "— run /product-discovery and promote to status: active."
+                  "— fill OUTCOMES.md + docs/explanation/customers.md and promote to status: active."
               )
           else:
               if not body:
                   print("::error::Active OUTCOMES.md requires a PR description with Customer & Outcome.", file=sys.stderr)
                   sys.exit(1)
               sec = re.search(r"^## Customer & Outcome\b(.*?)(?=^## |\Z)", body, re.MULTILINE | re.DOTALL)
-              region = sec.group(1) if sec else body
+              if sec:
+                  region = sec.group(1)
+              else:
+                  region = re.sub(
+                      r"^## Verification & Safety\b.*?(?=^## |\Z)",
+                      "",
+                      body,
+                      flags=re.MULTILINE | re.DOTALL,
+                  )
               if "<!--" in region:
                   print("::error::Customer & Outcome section still contains unfilled <!-- ... --> placeholders.", file=sys.stderr)
                   sys.exit(1)
-              if not re.search(r"\b(persona|kpi|outcome|guardrail|n/a)\b", region, re.IGNORECASE):
-                  print(
-                      "::error::feat PR under active OUTCOMES.md must cite Target Persona + KPI/Guardrail (or explicit N/A).",
-                      file=sys.stderr,
-                  )
-                  sys.exit(1)
+              cleaned = re.sub(r"<!--.*?-->", "", region, flags=re.DOTALL)
+
+              persona_pat = re.compile(
+                  r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*Target Persona:\*\*|\*\*Target Persona\*\*:|Target Persona:)[ \t]*(.*)$",
+                  re.IGNORECASE | re.MULTILINE,
+              )
+              kpi_pat = re.compile(
+                  r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*OUTCOMES\.md KPI / Guardrail:\*\*|\*\*OUTCOMES\.md KPI / Guardrail\*\*:|OUTCOMES\.md KPI / Guardrail:)[ \t]*(.*)$",
+                  re.IGNORECASE | re.MULTILINE,
+              )
+
+              def has_user_value(val: str) -> bool:
+                  v = val.strip()
+                  if v.lower() in {"", "tbd", "todo", "fixme", "fill me"}:
+                      return False
+                  return len(re.findall(r"[A-Za-z0-9]", v)) >= 2
+
+              persona_m = persona_pat.search(cleaned)
+              kpi_m = kpi_pat.search(cleaned)
+
+              if persona_m is not None or kpi_m is not None:
+                  if persona_m is None or not has_user_value(persona_m.group(1)):
+                      print(
+                          "::error::Customer & Outcome must specify a non-empty Target Persona value (or explicit N/A).",
+                          file=sys.stderr,
+                      )
+                      sys.exit(1)
+                  stripped_rest = kpi_pat.sub("", persona_pat.sub("", cleaned)).strip()
+                  if kpi_m is not None:
+                      if not has_user_value(kpi_m.group(1)):
+                          print(
+                              "::error::Customer & Outcome must specify a non-empty OUTCOMES.md KPI / Guardrail value (or explicit N/A).",
+                              file=sys.stderr,
+                          )
+                          sys.exit(1)
+                  elif not (
+                      has_user_value(stripped_rest)
+                      and re.search(r"\b(kpi|outcome|guardrail|n/a)\b", stripped_rest, re.IGNORECASE)
+                  ):
+                      print(
+                          "::error::Customer & Outcome must also cite an OUTCOMES.md KPI / Guardrail (or explicit N/A).",
+                          file=sys.stderr,
+                      )
+                      sys.exit(1)
+              else:
+                  stripped = kpi_pat.sub("", persona_pat.sub("", cleaned)).strip()
+                  if not (
+                      has_user_value(stripped)
+                      and re.search(r"\b(persona|n/a)\b", stripped, re.IGNORECASE)
+                      and re.search(r"\b(kpi|outcome|guardrail|n/a)\b", stripped, re.IGNORECASE)
+                  ):
+                      print(
+                          "::error::feat PR under active OUTCOMES.md must cite Target Persona + KPI/Guardrail (or explicit N/A).",
+                          file=sys.stderr,
+                      )
+                      sys.exit(1)
               print("Customer & Outcome check passed for active feat PR.")
           
           PY

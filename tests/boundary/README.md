@@ -10,3 +10,10 @@ change belongs in an ADR.
 
 Empty by default: pytest collects nothing here until a project adds a `test_*.py`. Load tests do
 not belong in every stamp; add them here only if this project needs them.
+
+## Holdout protection (`CODEOWNERS`)
+
+`tests/boundary/` (along with `evals/dev/golden/`) is owned by the repo's `CODEOWNERS` handle.
+Coding agents cannot silently weaken, skip, or rewrite holdout boundary contracts in an
+unreviewed PR just to make a failing implementation pass — any change here requires explicit
+human owner sign-off.

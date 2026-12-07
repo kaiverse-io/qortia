@@ -1,11 +1,10 @@
 rules:
-  # Agents must not bypass pre-commit hooks — fix the violation instead.
   - id: agent-no-skip-verify
     languages: [generic]
-    pattern-regex: "--no-verify"
+    pattern-regex: '(?:--no-verify|\bgit\s+commit\b[^\n]*\s-[A-Za-z]*n[A-Za-z]*\b)'
     message: >
-      Self-weakening: --no-verify bypasses pre-commit hooks.
-      Fix the violation; never skip the check.
+      Self-weakening: bypassing pre-commit hooks (--no-verify or git commit -n) is forbidden.
+      Fix the failing check instead of skipping verification.
     severity: ERROR
     paths:
       exclude:
@@ -15,23 +14,21 @@ rules:
         - "**/CONTRIBUTING.md*"
         - ".opengrep/**"
         - "template/.opengrep/**"
-        # The permissions.deny rule / Codex prefix_rule that blocks --no-verify necessarily
-        # contains the literal string it blocks — this is the rule's own enforcement, not
-        # a violation.
-        - "**/settings.json.jinja"
+        - "**/settings.json*"
         - ".claude/settings.json"
         - "**/.codex/rules/**"
+        - "**/workflow_guard.py"
+        - "tests/checks/**"
     metadata:
       category: security
       technology: [git]
 
-  # Agents must not silence CI failures with continue-on-error.
   - id: agent-no-continue-on-error
     languages: [yaml]
-    pattern-regex: "continue-on-error:\\s*true"
+    pattern-regex: 'continue-on-error:\s*(?:true|\$\{\{)'
     message: >
       Self-weakening: continue-on-error silences CI failures.
-      Fix the failing step instead.
+      Fix the failing workflow step instead.
     severity: ERROR
     paths:
       exclude:
@@ -41,28 +38,62 @@ rules:
         - "**/CONTRIBUTING.md*"
         - ".opengrep/**"
         - "template/.opengrep/**"
+        - "tests/checks/**"
     metadata:
       category: security
       technology: [github-actions]
 
-  # Bare # noqa suppresses all lint on a line — require specific codes.
   - id: agent-no-bare-noqa
     languages: [python]
-    pattern-regex: "#\\s*noqa\\s*$"
+    pattern-regex: '#\s*(?:ruff:\s*)?noqa(?!\s*:\s*[A-Za-z0-9])'
     message: >
-      Self-weakening: bare # noqa suppresses all lint.
-      Use specific codes with a reason (e.g. # noqa: E501  # line too long by design).
+      Self-weakening: blanket # noqa suppresses every lint rule on the line.
+      Fix the underlying issue; if an external API forces an exception, cite the exact code and reason.
     severity: ERROR
+    paths:
+      exclude:
+        - "**/check_anti_slop.py"
+        - "tests/checks/**"
     metadata:
       category: maintainability
 
-  # Agents must not disable pre-commit by uninstalling it.
+  - id: agent-no-bare-type-ignore
+    languages: [python]
+    pattern-regex: '#\s*type:\s*ignore(?!\s*\[[A-Za-z0-9_,\s-]+\])'
+    message: >
+      Self-weakening: bare # type: ignore hides all type errors on the line.
+      Fix the type boundary or cite the exact mypy error code in brackets with a reason.
+    severity: ERROR
+    paths:
+      exclude:
+        - "**/check_anti_slop.py"
+        - "tests/checks/**"
+    metadata:
+      category: maintainability
+
+  - id: agent-no-blanket-nosemgrep
+    languages: [generic]
+    pattern-regex: '#\s*nosemgrep(?!\s*:\s*[A-Za-z0-9_.-]+)'
+    message: >
+      Self-weakening: blanket # nosemgrep disables all SAST rules on the line.
+      Fix the vulnerability or scope `# nosemgrep: <rule-id> -- <reason>`.
+    severity: ERROR
+    paths:
+      exclude:
+        - "**/*.md"
+        - "**/*.md.jinja"
+        - ".opengrep/**"
+        - "template/.opengrep/**"
+        - "tests/checks/**"
+    metadata:
+      category: security
+
   - id: agent-no-precommit-uninstall
     languages: [generic]
-    pattern-regex: "pre-commit\\s+uninstall"
+    pattern-regex: 'pre-commit\s+uninstall'
     message: >
-      Self-weakening: pre-commit uninstall removes all hooks.
-      This is forbidden. Fix the hook failure instead.
+      Self-weakening: pre-commit uninstall removes all local hooks.
+      Fix the hook failure instead.
     severity: ERROR
     paths:
       exclude:
@@ -72,27 +103,22 @@ rules:
         - "**/CONTRIBUTING.md*"
         - ".opengrep/**"
         - "template/.opengrep/**"
+        - "**/workflow_guard.py"
+        - "tests/checks/**"
     metadata:
       category: security
       technology: [pre-commit]
 
-  # Deliberately WARNING, not ERROR — do not promote without also changing the default
-  # stamp: `just accept`'s default parameterization intentionally renders fail_under = 0
-  # (a fresh project has no tests yet), and `just accept` runs `just ci` --severity ERROR
-  # against its own stamped output. Promoting this rule to ERROR would make chassis's
-  # own acceptance test fail on the default answer set. If the ratchet default ever
-  # changes, revisit this severity in the same change.
-  # generic: opengrep has no toml language.
   - id: agent-no-lower-coverage-floor
     languages: [generic]
     paths:
       include:
         - "**/pyproject.toml"
     patterns:
-      - pattern-regex: "fail_under\\s*=\\s*0"
+      - pattern-regex: 'fail_under\s*=\s*0'
     message: >
-      Coverage floor is 0 — the ratchet is unset. Raise fail_under to at least
-      the current measured coverage percentage and never lower it.
+      Coverage floor is 0 — raise fail_under and --cov-fail-under together to at least
+      current measured coverage and never lower it.
     severity: WARNING
     metadata:
       category: quality
