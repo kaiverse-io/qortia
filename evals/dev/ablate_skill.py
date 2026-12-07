@@ -75,7 +75,9 @@ def _summarise(arms: list[dict], k: int, label: str, need: tuple[str, ...] = ())
     }
 
 
-def evaluate_fixture(path: pathlib.Path, *, allow_stale: bool = False) -> dict:
+def evaluate_fixture(
+    path: pathlib.Path, *, allow_stale: bool = False, require_provenance: bool = False
+) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     cases = data.get("cases", [])
     if not cases:
@@ -125,15 +127,19 @@ def evaluate_fixture(path: pathlib.Path, *, allow_stale: bool = False) -> dict:
             data.get("provenance"),
             expected_hashes=expected_hashes,
             allow_stale=allow_stale,
+            require_provenance=require_provenance,
             label=path.name,
         )
     )
     prov = data.get("provenance") or {}
+    model = (
+        (prov.get("gen_ai.request.model") or prov.get("model")) if isinstance(prov, dict) else None
+    )
     return {
         "skill": skill_name,
         "cases": len(cases),
         "k": k,
-        "model": prov.get("model") if isinstance(prov, dict) else None,
+        "model": model,
         "provenance": data.get("provenance"),
         "baseline": base,
         "with_skill": skill,
@@ -151,6 +157,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dir", default="evals/dev/golden", type=pathlib.Path)
     parser.add_argument(
         "--allow-stale", action="store_true", help="ignore drifted skill_sha256 in provenance"
+    )
+    parser.add_argument(
+        "--require-provenance", action="store_true", help="fail when provenance block is absent"
     )
     args = parser.parse_args(argv)
     fixtures = (
@@ -175,7 +184,12 @@ def main(argv: list[str] | None = None) -> int:
     if not fixtures:
         print(f"::notice::no active ablation fixtures in {args.dir} (only *.example.json): no-op")
         return 0
-    results = [evaluate_fixture(p, allow_stale=args.allow_stale) for p in fixtures]
+    results = [
+        evaluate_fixture(
+            p, allow_stale=args.allow_stale, require_provenance=args.require_provenance
+        )
+        for p in fixtures
+    ]
     json.dump(results, sys.stdout, indent=2)
     sys.stdout.write("\n")
     failed = [r for r in results if r["problems"]]

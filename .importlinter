@@ -1,22 +1,57 @@
 [importlinter]
 root_packages =
     qortia
+include_external_packages = True
+exclude_type_checking_imports = False
 
-# ── PROJECT BOUNDARY CONTRACTS SLOT ─────────────────────────────────────────
-# Add import contracts here as your architecture firms up.
-# No contracts = linter passes (nothing to check).
-#
-# Example — forbid cloud SDK in core layer:
-#
-# [importlinter:contract:no-cloud-in-core]
-# name = No cloud SDK in core
-# type = forbidden
-# source_modules =
-#     qortia.core
-# forbidden_modules =
-#     boto3
-#     botocore
-#     azure
-#     google.cloud
-#
-# See: https://import-linter.readthedocs.io/en/stable/contract_types.html
+# Active day-0 architectural contracts ("not even TYPE_CHECKING imports" cross boundaries).
+
+[importlinter:contract:acyclic-siblings]
+name = No circular imports between sibling modules or subpackages
+type = acyclic_siblings
+ancestors =
+    qortia
+broken_contract_guidance =
+    Break the cycle by extracting shared domain types or Protocol interfaces into a lower module (e.g. qortia.core) instead of importing sideways across siblings.
+
+[importlinter:contract:private-modules]
+name = Private (_-prefixed) modules stay encapsulated inside their parent package
+type = private_modules
+broken_contract_guidance =
+    Do not import _private modules across package boundaries. Re-export the public symbol on the parent package or extract a shared module in qortia.core.
+
+[importlinter:contract:layered-architecture]
+name = Unidirectional architecture layers (entrypoints -> services/adapters -> core -> contracts)
+type = layers
+containers =
+    qortia
+layers =
+    (cli) : (api) : (app)
+    (services) : (workflows) : (adapters)
+    (core) : (domain)
+broken_contract_guidance =
+    Lower layers must never import higher layers — not even inside `if TYPE_CHECKING:`. Define a `typing.Protocol` port in `core` and implement it in `adapters` or `services`.
+
+[importlinter:contract:pure-core-no-vendor-sdks]
+name = Pure core/domain submodules never import cloud, LLM, HTTP, or DB SDKs
+type = forbidden
+source_modules =
+    qortia.core.**
+    qortia.domain.**
+forbidden_modules =
+    boto3
+    botocore
+    aiobotocore
+    azure
+    google
+    vertexai
+    openai
+    anthropic
+    litellm
+    httpx
+    requests
+    aiohttp
+    fastapi
+    sqlalchemy
+broken_contract_guidance =
+    Keep `core/` and `domain/` pure, deterministic, and vendor-free. Implement external I/O in `qortia.adapters` behind a `core` Protocol.

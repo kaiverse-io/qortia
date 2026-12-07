@@ -91,39 +91,25 @@ async def seed_eval_memory(req: SeedMemoryRequest) -> dict[str, Any]:
     valid_from_dt = _parse_dt(req.valid_from)
     valid_until_dt = _parse_dt(req.valid_until)
 
-    # Build INSERT dynamically — only include temporal columns when explicitly set
-    # to avoid overriding NOT NULL DEFAULT values with NULL.
-    extra_cols = "is_consolidated"
-    extra_vals = "$8"
-    params: list[object] = [
-        req.tenant_id,
-        req.agent_id,
-        req.mem_type,
-        req.content,
-        req.importance,
-        json.dumps(entities),
-        req.lang,
-        req.is_consolidated,
-    ]
-    if valid_from_dt is not None:
-        params.append(valid_from_dt)
-        extra_cols += ", valid_from"
-        extra_vals += f", ${len(params)}"
-    if valid_until_dt is not None:
-        params.append(valid_until_dt)
-        extra_cols += ", valid_until"
-        extra_vals += f", ${len(params)}"
-
     async with get_main_pool().acquire() as conn:
         row_id = await conn.fetchval(
-            f"""
+            """
             INSERT INTO hindsight_memories
                 (tenant_id, agent_id, type, content, importance, entities, lang,
-                 {extra_cols})
-            VALUES ($1, $2, $3, $4, $5, $6, $7, {extra_vals})
+                 is_consolidated, valid_from, valid_until)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, now()), $10)
             RETURNING id
-        """,  # noqa: S608
-            *params,
+            """,
+            req.tenant_id,
+            req.agent_id,
+            req.mem_type,
+            req.content,
+            req.importance,
+            json.dumps(entities),
+            req.lang,
+            req.is_consolidated,
+            valid_from_dt,
+            valid_until_dt,
         )
 
     return {"status": "seeded", "memory_id": str(row_id), "entities": entities}

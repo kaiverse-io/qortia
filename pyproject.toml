@@ -45,9 +45,10 @@ dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "pytest-cov>=5.0",
+    "hypothesis>=6.100",
     "mypy>=1.11",
     "ruff>=0.6",
-    "import-linter>=2.1",
+    "import-linter>=2.17",
     "testcontainers>=4.8",
 ]
 
@@ -83,3 +84,9 @@ branch = true
 # Initial value stamped from Copier answer coverage_fail_under; enforced by `just ci-test`
 # (never lower; keep the Copier answer in sync).
 fail_under = 90
+
+[tool.qortia.anti_slop]
+max_comment_ratio = 0.08
+min_lines_for_ratio = 30
+min_diff_mutation_score = 0.75
+extra_allowed_markdown_prefixes = []

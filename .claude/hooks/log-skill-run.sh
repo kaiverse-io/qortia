@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Logs skill slash-command invocations (/skill-name) without recording prompt text.
-# Reads Claude Code UserPromptSubmit JSON on stdin; never blocks or fails the prompt.
 set -euo pipefail
+
+if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
+  cd "$CLAUDE_PROJECT_DIR" 2>/dev/null || true
+fi
 
 python3 -c '
 import datetime, json, pathlib, re, subprocess, sys
@@ -39,7 +42,7 @@ except Exception:
 log = pathlib.Path(".agents/memory/skill-runs.jsonl")
 log.parent.mkdir(parents=True, exist_ok=True)
 entry = {
-    "ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "ts": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "skill": skill,
     "vcs.revision": rev,
     "vcs.dirty": dirty,

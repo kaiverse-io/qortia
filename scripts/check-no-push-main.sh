@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Block accidental direct pushes to main/master (defense-in-depth for GitHub Free
-# private repos where server-side branch protection is unavailable).
-# Invoked by git pre-push / pre-commit (reads `<local_ref> <local_sha> <remote_ref> <remote_sha>`
-# from stdin when present, and falls back to current branch if stdin is empty).
-# Humans can override intentionally with ALLOW_DIRECT_MAIN_PUSH=1.
-
 if [[ "${ALLOW_DIRECT_MAIN_PUSH:-0}" == "1" ]]; then
   exit 0
 fi
@@ -17,20 +11,32 @@ fail() {
   exit 1
 }
 
+is_protected_ref() {
+  local ref="${1:-}"
+  [[ "$ref" == "main" || "$ref" == "master" || "$ref" == "refs/heads/main" || "$ref" == "refs/heads/master" ]]
+}
+
+if is_protected_ref "${PRE_COMMIT_REMOTE_BRANCH:-}"; then
+  fail "${PRE_COMMIT_REMOTE_BRANCH#refs/heads/}"
+fi
+
 saw_ref=0
 if [[ ! -t 0 ]]; then
   while read -r _local_ref _local_sha remote_ref _remote_sha; do
     [[ -n "${remote_ref:-}" ]] || continue
     saw_ref=1
-    if [[ "$remote_ref" == "refs/heads/main" || "$remote_ref" == "refs/heads/master" ]]; then
+    if is_protected_ref "$remote_ref"; then
       fail "${remote_ref#refs/heads/}"
     fi
   done
 fi
 
 if [[ "$saw_ref" -eq 0 ]]; then
+  if is_protected_ref "${PRE_COMMIT_LOCAL_BRANCH:-}"; then
+    fail "${PRE_COMMIT_LOCAL_BRANCH#refs/heads/}"
+  fi
   branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
-  if [[ "$branch" == "main" || "$branch" == "master" ]]; then
+  if is_protected_ref "$branch"; then
     fail "$branch"
   fi
 fi

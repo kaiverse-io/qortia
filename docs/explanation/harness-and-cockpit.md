@@ -1,8 +1,9 @@
 ---
 kind: explanation
 status: active
+audience: developer
 owner: founder
-last_reviewed: 2026-12-03
+last_reviewed: "2026-12-07"
 ---
 
 # Harness configuration and the AI-usage cockpit

@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
-"""Verify docs/feature-map.md exists, cited repo paths resolve, and CLI leaves are listed."""
+"""Verify docs/feature-map.md exists, cited paths/test-nodes resolve, and CLI leaves are mapped."""
 
 from __future__ import annotations
 
 import argparse
+import ast
 import importlib
 import re
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
 
-PATH_PREFIXES = ("src/", "tests/", "scripts/", "agents/", "schemas/", "docs/", "prompts/", "evals/")
+_P1 = ("src/", "tests/", "scripts/", ".agents/", "infra/", ".github/")
+PATH_PREFIXES = (*_P1, ".opengrep/", "schemas/", "docs/", "prompts/", "evals/")
 ROOT_FILENAMES = frozenset(
     {"AGENTS.md", "OUTCOMES.md", "CONSTITUTION.md", "ARCHITECTURE.md", "justfile", "pyproject.toml"}
+)
+_CHASSIS_SUBPKGS = frozenset(
+    {"__init__.py", "__pycache__", "py.typed", "agent_cli", "agent_contract"}
 )
 _SEPARATOR_RE = re.compile(r"^\s*\|[\s:|-]+\|\s*$")
 _CODE_SPAN_RE = re.compile(r"`([^`]+)`")
@@ -25,33 +31,21 @@ def _is_separator(line: str) -> bool:
     return bool(cells) and all("-" in c and set(c) <= set("-:") for c in cells)
 
 
-def _split_row(line: str) -> list[str]:
-    stripped = line.strip()
-    if stripped.startswith("|"):
-        stripped = stripped[1:]
-    if stripped.endswith("|"):
-        stripped = stripped[:-1]
-    return [cell.strip() for cell in stripped.split("|")]
-
-
 def _parse_table_rows(text: str) -> list[list[str]]:
-    """Return data rows from markdown tables, skipping fenced blocks, headers, and separators."""
     rows: list[list[str]] = []
-    in_fence = False
-    in_table = False
+    in_fence = in_table = False
     lines = text.splitlines()
     for idx, line in enumerate(lines):
-        stripped = line.strip()
-        if stripped.startswith("```"):
-            in_fence = not in_fence
-            in_table = False
+        s = line.strip()
+        if s.startswith("```"):
+            in_fence, in_table = not in_fence, False
             continue
-        if in_fence or not stripped.startswith("|"):
+        if in_fence or not s.startswith("|"):
             in_table = False
             continue
         if in_table:
-            if not _is_separator(stripped):
-                rows.append(_split_row(stripped))
+            if not _is_separator(s):
+                rows.append([c.strip() for c in s.removeprefix("|").removesuffix("|").split("|")])
             continue
         if idx + 1 < len(lines) and _is_separator(lines[idx + 1]):
             in_table = True
@@ -66,22 +60,58 @@ def _is_placeholder_row(cells: list[str]) -> bool:
 
 
 def _is_repo_path(token: str) -> bool:
-    if any(ch in token for ch in "*?<>") or "..." in token:
+    base = token.split("::", 1)[0]
+    if any(ch in base for ch in "*?<>") or "..." in base:
         return False
-    return token.startswith(PATH_PREFIXES) or token in ROOT_FILENAMES
+    return base.startswith(PATH_PREFIXES) or base in ROOT_FILENAMES
 
 
-def _extract_repo_paths(rows: list[list[str]]) -> list[str]:
+def _verify_pytest_node(file_path: Path, qualparts: list[str]) -> bool:
+    try:
+        scope: ast.AST = ast.parse(file_path.read_text(encoding="utf-8", errors="replace"))
+    except SyntaxError:
+        return False
+    for part in qualparts:
+        nxt = next(
+            (
+                n
+                for n in getattr(scope, "body", [])
+                if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                and n.name == part
+            ),
+            None,
+        )
+        if nxt is None:
+            return False
+        scope = nxt
+    return True
+
+
+def _extract_tokens_and_proofs(rows: list[list[str]]) -> tuple[list[str], list[str], list[str]]:
     paths: list[str] = []
+    proof_targets: list[str] = []
+    errors: list[str] = []
     for cells in rows:
         if _is_placeholder_row(cells):
             continue
+        if len(cells) < 4:
+            errors.append(f"feature row {cells[0]!r} must have 4 columns")
+            continue
         for cell in cells:
-            for match in _CODE_SPAN_RE.finditer(cell):
-                token = match.group(1).strip()
-                if _is_repo_path(token):
-                    paths.append(token)
-    return sorted(set(paths))
+            for m in _CODE_SPAN_RE.finditer(cell):
+                paths.extend(p for p in m.group(1).strip().split() if _is_repo_path(p))
+        spans = [m.group(1).strip() for m in _CODE_SPAN_RE.finditer(cells[3])]
+        if not any(
+            s.startswith(("tests/", "evals/", "just ", "pytest ")) or "::" in s for s in spans
+        ):
+            errors.append(
+                f"feature {cells[0]!r} Tests column must cite an executable test/eval/command"
+            )
+        for s in spans:
+            tok = s.removeprefix("pytest ").strip()
+            if tok.startswith("tests/") and not any(ch in tok for ch in "*?<>"):
+                proof_targets.append(tok)
+    return sorted(set(paths)), sorted(set(proof_targets)), errors
 
 
 def _infer_package(root: Path, explicit: str) -> str:
@@ -90,78 +120,66 @@ def _infer_package(root: Path, explicit: str) -> str:
     pyproject = root / "pyproject.toml"
     if not pyproject.is_file():
         return ""
-    data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-    proj = data.get("project", {})
-    if isinstance(proj, dict) and isinstance(proj.get("name"), str):
-        return proj["name"].strip().replace("-", "_")
-    return ""
+    proj = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("project", {})
+    return str(proj.get("name") or "").strip().replace("-", "_") if isinstance(proj, dict) else ""
 
 
 def _resolve_cli_factory(root: Path, cli_module: str, package: str, require_cli: bool) -> str:
     if cli_module.strip():
         raw = cli_module.strip()
         return raw if ":" in raw else f"{raw}:build_parser"
-    if not require_cli:
-        return ""
-    pkg = _infer_package(root, package)
-    if not pkg:
+    if not require_cli or not (pkg := _infer_package(root, package)):
         return ""
     pyproject = root / "pyproject.toml"
     if pyproject.is_file():
-        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-        cfg = data.get("tool", {}).get(pkg, {}).get("agent_cli", {})
-        if isinstance(cfg, dict):
-            factory = str(cfg.get("parser_factory") or "").strip()
-            if factory:
-                return factory if ":" in factory else f"{factory}:build_parser"
-    if (root / "src" / pkg / "cli.py").is_file():
-        return f"{pkg}.cli:build_parser"
-    return ""
+        cfg = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("tool", {}).get(pkg, {})
+        if factory := str(cfg.get("agent_cli", {}).get("parser_factory") or "").strip():
+            return factory if ":" in factory else f"{factory}:build_parser"
+    return f"{pkg}.cli:build_parser" if (root / "src" / pkg / "cli.py").is_file() else ""
 
 
-def _load_parser(root: Path, factory: str) -> argparse.ArgumentParser:
-    mod_name, attr_name = factory.split(":", 1)
-    src_dir = str((root / "src").resolve())
-    if src_dir not in sys.path:
-        sys.path.insert(0, src_dir)
-    module = importlib.import_module(mod_name)
-    builder = getattr(module, attr_name)
-    parser = builder()
-    if not isinstance(parser, argparse.ArgumentParser):
-        raise TypeError(f"{factory} did not return an argparse.ArgumentParser")
-    return parser
-
-
-def _walk_leaf_commands(
+def _walk_leaves(
     parser: argparse.ArgumentParser, prefix: tuple[str, ...] = ()
 ) -> list[tuple[str, ...]]:
-    subs: dict[str, argparse.ArgumentParser] = {}
-    for action in parser._actions:
-        if isinstance(action, argparse._SubParsersAction):
-            for name, sub in action.choices.items():
-                if isinstance(sub, argparse.ArgumentParser):
-                    subs[str(name)] = sub
+    subs = {
+        str(k): v
+        for act in parser._actions
+        if isinstance(act, argparse._SubParsersAction)
+        for k, v in act.choices.items()
+        if isinstance(v, argparse.ArgumentParser)
+    }
     if not subs:
         return [prefix] if prefix else []
-    leaves: list[tuple[str, ...]] = []
-    for name in sorted(subs):
-        leaves.extend(_walk_leaf_commands(subs[name], (*prefix, name)))
-    return leaves
+    return [lf for k in sorted(subs) for lf in _walk_leaves(subs[k], (*prefix, k))]
 
 
-def _check_cli_commands(root: Path, factory: str, text: str) -> list[str]:
+def _check_cli_commands(root: Path, factory: str, real_rows: list[list[str]]) -> list[str]:
+    mod_name, attr_name = factory.split(":", 1)
+    if (src_dir := str((root / "src").resolve())) not in sys.path:
+        sys.path.insert(0, src_dir)
     try:
-        parser = _load_parser(root, factory)
-    except Exception as exc:
+        parser = getattr(importlib.import_module(mod_name), attr_name)()
+    except (ImportError, AttributeError, TypeError, ValueError, SystemExit) as exc:
         return [f"failed to load CLI parser {factory!r}: {exc}"]
+    if not isinstance(parser, argparse.ArgumentParser):
+        return [f"{factory} did not return an argparse.ArgumentParser"]
+    row_text = "\n".join(" | ".join(r) for r in real_rows)
+    return [
+        f"CLI leaf command {p[-1]!r} ({' '.join(p)}) missing from docs/feature-map.md"
+        for p in _walk_leaves(parser)
+        if not re.search(rf"(?<![A-Za-z0-9_-]){re.escape(' '.join(p))}(?![A-Za-z0-9_-])", row_text)
+    ]
+
+
+def _verify_cited_paths(root: Path, cited: list[str]) -> list[str]:
     errors: list[str] = []
-    for parts in _walk_leaf_commands(parser):
-        leaf = parts[-1]
-        pattern = rf"(?<![A-Za-z0-9_-]){re.escape(leaf)}(?![A-Za-z0-9_-])"
-        if not re.search(pattern, text):
-            errors.append(
-                f"CLI leaf command {leaf!r} ({' '.join(parts)}) missing from docs/feature-map.md"
-            )
+    for tok in cited:
+        rel, *node_parts = tok.split("::")
+        fpath = root / rel
+        if not fpath.exists():
+            errors.append(f"referenced path does not exist: {tok}")
+        elif node_parts and fpath.is_file() and not _verify_pytest_node(fpath, node_parts):
+            errors.append(f"referenced pytest node does not exist: {tok}")
     return errors
 
 
@@ -172,59 +190,56 @@ def check(
     cli_module: str = "",
     package: str = "",
     require_cli: bool = False,
+    run_proofs: bool = False,
 ) -> int:
-    """Validate feature map existence, table rows, cited repo paths, and CLI commands."""
     target = feature_map if feature_map.is_absolute() else (root / feature_map)
     if not target.is_file():
         print("::error file=docs/feature-map.md::docs/feature-map.md is missing", file=sys.stderr)
         return 1
-
-    text = target.read_text(encoding="utf-8", errors="replace")
-    rows = _parse_table_rows(text)
+    rows = _parse_table_rows(target.read_text(encoding="utf-8", errors="replace"))
     if not rows:
-        print(
-            "::error file=docs/feature-map.md::docs/feature-map.md must contain "
-            "at least 1 markdown table data row",
-            file=sys.stderr,
-        )
+        print("::error file=docs/feature-map.md::>=1 table data row required", file=sys.stderr)
         return 1
-
-    errors: list[str] = []
-    cited_paths = _extract_repo_paths(rows)
-    for rel in cited_paths:
-        if not (root / rel).exists():
-            errors.append(f"referenced path does not exist: {rel}")
-
-    factory = _resolve_cli_factory(root, cli_module, package, require_cli)
-    if factory:
-        errors.extend(_check_cli_commands(root, factory, text))
-
+    real_rows = [r for r in rows if not _is_placeholder_row(r)]
+    pkg = _infer_package(root, package)
+    pkg_dir = root / "src" / pkg if pkg else Path()
+    has_code = pkg_dir.is_dir() and any(
+        p.name not in _CHASSIS_SUBPKGS and not p.name.startswith(".") for p in pkg_dir.iterdir()
+    )
+    cited, proofs, errors = _extract_tokens_and_proofs(rows)
+    if has_code and not real_rows:
+        errors.append(f"src/{pkg}/ has modules while docs/feature-map.md has only placeholders")
+    errors.extend(_verify_cited_paths(root, cited))
+    if factory := _resolve_cli_factory(root, cli_module, package, require_cli):
+        errors.extend(_check_cli_commands(root, factory, real_rows))
     if errors:
         for err in errors:
             print(f"::error file=docs/feature-map.md::{err}", file=sys.stderr)
         return 1
-
-    print(
-        f"docs/feature-map.md: verified {len(rows)} row(s), {len(cited_paths)} referenced path(s)."
-    )
+    if run_proofs and proofs:
+        cmd = [sys.executable, "-m", "pytest", "-q", "--no-cov", *proofs]
+        if (rc := subprocess.run(cmd, cwd=root, check=False).returncode) != 0:  # noqa: S603 -- argv list, shell=False
+            return rc
+    print(f"docs/feature-map.md: verified {len(rows)} row(s), {len(cited)} referenced path(s).")
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint for _ci-feature-map."""
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--root", type=Path, default=Path("."), help="Repository root")
+    ap.add_argument("--root", type=Path, default=Path("."))
     ap.add_argument("--feature-map", type=Path, default=Path("docs/feature-map.md"))
-    ap.add_argument("--cli-module", default="", help="Parser factory module[:callable]")
-    ap.add_argument("--package", default="", help="Python package name")
-    ap.add_argument("--require-cli", action="store_true", help="Check CLI when present")
-    args = ap.parse_args(argv)
+    ap.add_argument("--cli-module", default="")
+    ap.add_argument("--package", default="")
+    ap.add_argument("--require-cli", action="store_true")
+    ap.add_argument("--run-proofs", action="store_true")
+    a = ap.parse_args(argv)
     return check(
-        args.root.resolve(),
-        feature_map=args.feature_map,
-        cli_module=args.cli_module,
-        package=args.package,
-        require_cli=args.require_cli,
+        a.root.resolve(),
+        feature_map=a.feature_map,
+        cli_module=a.cli_module,
+        package=a.package,
+        require_cli=a.require_cli,
+        run_proofs=a.run_proofs,
     )
 
 

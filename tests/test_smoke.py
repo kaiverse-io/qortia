@@ -2,6 +2,6 @@
 
 
 def test_import() -> None:
-    import qortia  # noqa: F401  # smoke: package importable
+    import qortia
 
     assert qortia is not None

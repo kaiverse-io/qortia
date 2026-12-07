@@ -89,14 +89,15 @@ def check_provenance(
     *,
     expected_hashes: Mapping[str, str] | None = None,
     allow_stale: bool = False,
+    require_provenance: bool = False,
     label: str = "fixture",
 ) -> list[str]:
     """Validate optional ``provenance`` metadata on an eval fixture (Inspect AI rule + drift).
 
-    Returns problem descriptions; empty means clean (or provenance omitted for v1 fixtures).
+    Returns problem descriptions; empty means clean (or provenance omitted unless required).
     """
     if provenance is None:
-        return []
+        return ["missing provenance metadata"] if require_provenance else []
     if not isinstance(provenance, Mapping):
         raise ValueError(f"{label}: 'provenance' must be a mapping")
     dirty = provenance.get("vcs.dirty")

@@ -1,19 +1,22 @@
 ---
 name: adversarial-audit
 description: "Run an evidence-backed adversarial security, reliability, and correctness review on code or diffs. Disprove false positives in source before reporting, cite exact file:line trigger paths, and provide minimal fixes and regression tests."
+audience: developer
 metadata:
   owner: "chassis"
-  last_reviewed: "2026-12-06"
+  last_reviewed: "2026-12-07"
   state: "established"
 ---
 
 # Adversarial Audit
 
-Review the target diff or module as an adversary looking for concrete exploit or failure paths — report only defects you verify in the code.
+Review the target diff or module as an adversary looking for concrete exploit, failure, or slop paths — report only defects you verify in source or execution.
 
-1. **Hunt the real failure surfaces:**
-   - **Security & trust boundaries:** untrusted input to auth/authz, SQL/shell/template/path sinks, SSRF, secret/env leakage, desynced validation.
-   - **Silent failure & resource bugs:** swallowed exceptions, fallback masking errors, unchecked `None`/empty values, leaked handles/locks/subprocesses.
-   - **Concurrency & ordering:** TOCTOU races, unguarded shared state, retries after cancel/shutdown, missing idempotency.
-2. **Disprove before reporting:** Trace data and control flow from entry to sink. Drop any suspicion whose guard or caller already blocks the trigger; keep only verified defects with exact `file:line`, concrete trigger input/interleaving, and impact.
-3. **Rank & pair with a fix:** Order findings by severity (`HIGH` / `MEDIUM` / `LOW`). Give the minimal surgical patch and exact regression test that fails before the fix.
+1. **Hunt concrete failure & slop surfaces:**
+   - **Security & trust boundaries:** untrusted input reaching auth/authz, SQL/shell/template/path/redirect sinks, SSRF, secret/env/header leakage, TOCTOU scan-vs-use gaps, or desynced parsers.
+   - **Silent failure & resource bugs:** swallowed exceptions, fail-open error handlers, unchecked `None`/empty/NaN values, leaked file handles/locks/child process groups, or unbounded buffers.
+   - **Concurrency, state & comment/test theatre:** ordering races, missing idempotency/replay consumption, assertion-free or mock-tautology tests (`scripts/mutate_diff.py`), and `src/` comments violating the 5 keep-clauses (`SAFETY`, `PERF`, `WHY` link, section header, directive+reason).
+2. **Trace blast radius & prove reproduction (`/interrogate` survival):**
+   - Inspect callers, callees, and shared invariants across the full blast radius before concluding.
+   - Execute a fast local reproduction or invariant check whenever permitted by host resource policy. Drop disproved suspicions; list unexecuted hypotheses only in a brief `Dropped / Unverified` footer rather than inflating findings.
+3. **Rank & pair with a surgical fix:** Order verified defects by severity (`CRITICAL` / `HIGH` / `MEDIUM` / `LOW`) with exact `file:line`, concrete trigger input/interleaving, minimal patch, and a regression test proven to fail before the fix.

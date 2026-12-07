@@ -7,7 +7,6 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-# Surface classification patterns matched against repo-relative POSIX paths.
 SURFACE_GLOBS: dict[str, tuple[str, ...]] = {
     "auth_security": (
         "*auth*",
@@ -18,7 +17,13 @@ SURFACE_GLOBS: dict[str, tuple[str, ...]] = {
         "*policy*",
         "*sandbox*",
         "CODEOWNERS",
+        ".mcp.json",
+        "**/.mcp.json",
+        "mcp_config.json",
         ".opengrep/**",
+        "scripts/workflow_guard.py",
+        "scripts/surface_router.py",
+        "scripts/check_anti_slop.py",
     ),
     "prompts_agents": (
         "prompts/**",
@@ -38,10 +43,7 @@ SURFACE_GLOBS: dict[str, tuple[str, ...]] = {
         "cloudbuild*.yml",
         ".devcontainer/**",
     ),
-    "core": (
-        "src/*/core/**",
-        "template/src/**",
-    ),
+    "core": ("src/*/core/**",),
     "deps": (
         "pyproject.toml",
         "uv.lock",
@@ -61,10 +63,25 @@ _STATE_DIFF_RE = re.compile(
 )
 
 _DOCS_EXTENSIONS: tuple[str, ...] = (".md", ".markdown", ".rst", ".txt", ".adoc")
+_ALLOWED_ROOT_DOC_BASENAMES: frozenset[str] = frozenset(
+    {"README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "LICENSE.md", "llms.txt"}
+)
 _PROTECTED_DOC_BASENAMES: frozenset[str] = frozenset(
     {"CONSTITUTION.md", "OUTCOMES.md", "AGENTS.md", "CLAUDE.md"}
 )
-_WRITE_TOOLS: frozenset[str] = frozenset({"write_file", "edit_file", "Write", "Edit", "MultiEdit"})
+_WRITE_TOOLS: frozenset[str] = frozenset(
+    {
+        "write_to_file",
+        "replace_file_content",
+        "multi_replace_file_content",
+        "apply_patch",
+        "write_file",
+        "edit_file",
+        "Write",
+        "Edit",
+        "MultiEdit",
+    }
+)
 _SHELL_TOOLS: frozenset[str] = frozenset({"run_command", "Bash"})
 _CLOSE_OR_MERGE_RE = re.compile(r"\bgh\s+(?:issue\s+close|pr\s+merge)\b")
 
@@ -88,7 +105,7 @@ def _matches_any(path: str, globs: tuple[str, ...]) -> bool:
 
 
 def is_doc_or_chore_only(paths: Iterable[str]) -> bool:
-    """Return True when every changed path is non-steering documentation."""
+    """Return True when every changed path is non-steering documentation in an allowed location."""
     cleaned = [_norm_path(p) for p in paths if p and p.strip()]
     if not cleaned:
         return True
@@ -96,7 +113,11 @@ def is_doc_or_chore_only(paths: Iterable[str]) -> bool:
         base = p.rsplit("/", 1)[-1]
         if base in _PROTECTED_DOC_BASENAMES:
             return False
-        if p.startswith(("prompts/", ".agents/", ".claude/", ".github/")):
+        if p.startswith(("prompts/", ".agents/", ".claude/", ".codex/", ".github/")):
+            return False
+        if "/" not in p:
+            if p in _ALLOWED_ROOT_DOC_BASENAMES:
+                continue
             return False
         if p.startswith("docs/") or p.lower().endswith(_DOCS_EXTENSIONS):
             continue
@@ -121,9 +142,15 @@ def classify_paths(
         for surface, globs in SURFACE_GLOBS.items():
             if _matches_any(p, globs):
                 surfaces.setdefault(surface, []).append(p)
-        if diff_text_by_path and p in diff_text_by_path:
-            if p.endswith(".py") and _STATE_DIFF_RE.search(diff_text_by_path[p]):
-                surfaces.setdefault("state_machine", []).append(p)
+        if (
+            diff_text_by_path
+            and p in diff_text_by_path
+            and p.endswith(".py")
+            and _STATE_DIFF_RE.search(diff_text_by_path[p])
+        ):
+            surfaces.setdefault("state_machine", []).append(p)
+        elif "/" not in p and p.lower().endswith(".md") and p not in _ALLOWED_ROOT_DOC_BASENAMES:
+            surfaces.setdefault("prompts_agents", []).append(p)
     return {k: sorted(set(v)) for k, v in surfaces.items()}
 
 

@@ -108,9 +108,11 @@ if ! command -v just >/dev/null 2>&1; then
 fi
 
 # ── pre-commit ────────────────────────────────────────────────────────────────
+# renovate: datasource=pypi depName=pre-commit
+PRE_COMMIT_VERSION="4.7.0"
 if ! command -v pre-commit >/dev/null 2>&1; then
-  echo "→ Installing pre-commit …"
-  pip install pre-commit --quiet --user
+  echo "→ Installing pre-commit v${PRE_COMMIT_VERSION} …"
+  pip install "pre-commit==${PRE_COMMIT_VERSION}" --quiet --user
 fi
 
 # ── gitleaks (secret scanning) ────────────────────────────────────────────────
@@ -122,11 +124,15 @@ if ! command -v gitleaks >/dev/null 2>&1; then
   case "$ARCH" in arm64|aarch64) GA="arm64" ;; x86_64) GA="x64" ;; *) GA="" ;; esac
   if [ -n "$GA" ]; then
     TMP=$(mktemp -d)
-    curl -LsSf \
-      "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${GA}.tar.gz" \
-      | tar -xz -C "$TMP" gitleaks \
-      && mv "$TMP/gitleaks" "$HOME/.local/bin/gitleaks" \
-      || echo "[warn] gitleaks install failed — install manually from https://github.com/gitleaks/gitleaks/releases"
+    GL_ASSET="gitleaks_${GITLEAKS_VERSION}_linux_${GA}.tar.gz"
+    GL_BASE="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+    if curl --proto '=https' --tlsv1.2 -fsSL "$GL_BASE/$GL_ASSET" -o "$TMP/gl.tar.gz" \
+       && curl --proto '=https' --tlsv1.2 -fsSL "$GL_BASE/gitleaks_${GITLEAKS_VERSION}_checksums.txt" -o "$TMP/sums" \
+       && [ "$(grep " ${GL_ASSET}\$" "$TMP/sums" | awk '{print $1}')" = "$(sha256sum "$TMP/gl.tar.gz" | awk '{print $1}')" ]; then
+      tar -xzf "$TMP/gl.tar.gz" -C "$TMP" gitleaks && mv "$TMP/gitleaks" "$HOME/.local/bin/gitleaks"
+    else
+      echo "[warn] gitleaks download/checksum failed — install manually from https://github.com/gitleaks/gitleaks/releases"
+    fi
     rm -rf "$TMP"
   else
     echo "[warn] no prebuilt gitleaks asset for $ARCH — install manually from https://github.com/gitleaks/gitleaks/releases"
@@ -140,16 +146,21 @@ if ! command -v opengrep >/dev/null 2>&1; then
   OPENGREP_VERSION="1.26.0"
   ARCH=$(uname -m)
   case "$ARCH" in
-    arm64|aarch64) OG_ASSET="opengrep_manylinux_aarch64" ;;
-    x86_64)        OG_ASSET="opengrep_manylinux_x86" ;;
-    *)             OG_ASSET="" ;;
+    arm64|aarch64) OG_ASSET="opengrep_manylinux_aarch64"; OG_SHA="3042a3b1aa98fa93407b9d66a45ab1f179b5b367e76965f56afdbd2c038fb1fa" ;;
+    x86_64)        OG_ASSET="opengrep_manylinux_x86";     OG_SHA="40c21299eeddabf743b856daa843d24f9d4a027130671cd45b3b21776fd9ab26" ;;
+    *)             OG_ASSET=""; OG_SHA="" ;;
   esac
   if [ -n "$OG_ASSET" ]; then
-    curl -LsSf \
-      "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/${OG_ASSET}" \
-      -o "$HOME/.local/bin/opengrep" \
-      && chmod +x "$HOME/.local/bin/opengrep" \
-      || echo "[warn] opengrep install failed — install manually from https://github.com/opengrep/opengrep/releases"
+    OG_TMP=$(mktemp -d)
+    if curl --proto '=https' --tlsv1.2 -fsSL \
+         "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/${OG_ASSET}" \
+         -o "$OG_TMP/opengrep" \
+       && [ "$(sha256sum "$OG_TMP/opengrep" | awk '{print $1}')" = "$OG_SHA" ]; then
+      chmod +x "$OG_TMP/opengrep" && mv "$OG_TMP/opengrep" "$HOME/.local/bin/opengrep"
+    else
+      echo "[warn] opengrep download/checksum failed — install manually from https://github.com/opengrep/opengrep/releases"
+    fi
+    rm -rf "$OG_TMP"
   else
     echo "[warn] no prebuilt opengrep asset for $ARCH — install manually from https://github.com/opengrep/opengrep/releases"
   fi
@@ -164,12 +175,17 @@ if ! command -v lychee >/dev/null 2>&1; then
   case "$ARCH" in arm64|aarch64) LA="aarch64" ;; x86_64) LA="x86_64" ;; *) LA="" ;; esac
   if [ -n "$LA" ]; then
     TMP=$(mktemp -d)
-    curl -LsSf \
-      "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/lychee-${LA}-unknown-linux-gnu.tar.gz" \
-      | tar -xz -C "$TMP" \
-      && mv "$(find "$TMP" -type f -name lychee | head -1)" "$HOME/.local/bin/lychee" \
-      && chmod +x "$HOME/.local/bin/lychee" \
-      || echo "[warn] lychee install failed — install manually from https://github.com/lycheeverse/lychee/releases"
+    LY_ASSET="lychee-${LA}-unknown-linux-gnu.tar.gz"
+    LY_BASE="https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}"
+    if curl --proto '=https' --tlsv1.2 -fsSL "$LY_BASE/$LY_ASSET" -o "$TMP/lychee.tar.gz" \
+       && curl --proto '=https' --tlsv1.2 -fsSL "$LY_BASE/$LY_ASSET.sha256" -o "$TMP/lychee.sha256" \
+       && [ "$(awk '{print $1}' "$TMP/lychee.sha256")" = "$(sha256sum "$TMP/lychee.tar.gz" | awk '{print $1}')" ]; then
+      tar -xzf "$TMP/lychee.tar.gz" -C "$TMP" \
+        && mv "$(find "$TMP" -type f -name lychee | head -1)" "$HOME/.local/bin/lychee" \
+        && chmod +x "$HOME/.local/bin/lychee"
+    else
+      echo "[warn] lychee download/checksum failed — install manually from https://github.com/lycheeverse/lychee/releases"
+    fi
     rm -rf "$TMP"
   else
     echo "[warn] no prebuilt lychee asset for $ARCH — install manually from https://github.com/lycheeverse/lychee/releases"
@@ -177,13 +193,12 @@ if ! command -v lychee >/dev/null 2>&1; then
 fi
 
 # ── Claude Code CLI ────────────────────────────────────────────────────────────
-# The ~/.claude and ~/.claude.json bind mounts above bring the host's config,
-# memory, and account state, but not the binary itself — install it explicitly.
-# The cockpit tools below (codeburn) instrument/extend this CLI.
+# renovate: datasource=npm depName=@anthropic-ai/claude-code
+CLAUDE_CODE_VERSION="2.1.337"
 if ! command -v claude >/dev/null 2>&1; then
-  echo "→ Installing Claude Code CLI …"
-  npm install -g @anthropic-ai/claude-code --silent 2>/dev/null \
-    || echo "[warn] claude-code install failed (needs npm) — install manually: npm install -g @anthropic-ai/claude-code"
+  echo "→ Installing Claude Code CLI v${CLAUDE_CODE_VERSION} …"
+  npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" --silent 2>/dev/null \
+    || echo "[warn] claude-code install failed (needs npm) — install manually: npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
 fi
 
 # ── codeburn (AI usage cost/burn cockpit — bucket C) ──────────────────────────
@@ -198,18 +213,31 @@ if ! command -v codeburn >/dev/null 2>&1; then
 fi
 
 # ── abtop (live session monitor — bucket C) ───────────────────────────────────
-# Pinned to a specific release's own installer (not releases/latest/) — the installer
-# fetches that version's prebuilt binary and verifies its checksum. abtop only reads
-# local files and process metadata; the one exception is its optional session summaries,
-# which shell out to `claude --print` (a real API call).
 # renovate: datasource=github-releases depName=graykode/abtop extractVersion=^v(?<version>.*)$
 ABTOP_VERSION="0.5.3"
 if ! command -v abtop >/dev/null 2>&1; then
   echo "→ Installing abtop v${ABTOP_VERSION} …"
-  curl --proto '=https' --tlsv1.2 -LsSf \
-    "https://github.com/graykode/abtop/releases/download/v${ABTOP_VERSION}/abtop-installer.sh" \
-    2>/dev/null | sh 2>/dev/null \
-    || echo "[warn] abtop install failed — install manually from https://github.com/graykode/abtop/releases"
+  case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64)              AB_ASSET="abtop-x86_64-unknown-linux-gnu.tar.xz" ;;
+    Linux-aarch64|Linux-arm64) AB_ASSET="abtop-aarch64-unknown-linux-gnu.tar.xz" ;;
+    Darwin-arm64)              AB_ASSET="abtop-aarch64-apple-darwin.tar.xz" ;;
+    Darwin-x86_64)             AB_ASSET="abtop-x86_64-apple-darwin.tar.xz" ;;
+    *)                         AB_ASSET="" ;;
+  esac
+  if [ -n "$AB_ASSET" ]; then
+    AB_TMP=$(mktemp -d)
+    AB_BASE="https://github.com/graykode/abtop/releases/download/v${ABTOP_VERSION}"
+    if curl --proto '=https' --tlsv1.2 -fsSL "$AB_BASE/$AB_ASSET" -o "$AB_TMP/abtop.tar.xz" \
+       && curl --proto '=https' --tlsv1.2 -fsSL "$AB_BASE/$AB_ASSET.sha256" -o "$AB_TMP/abtop.sha256" \
+       && [ "$(awk '{print $1}' "$AB_TMP/abtop.sha256")" = "$(sha256sum "$AB_TMP/abtop.tar.xz" | awk '{print $1}')" ]; then
+      tar -xJf "$AB_TMP/abtop.tar.xz" -C "$AB_TMP" \
+        && find "$AB_TMP" -type f -name abtop -exec mv {} "$HOME/.local/bin/abtop" \; \
+        && chmod +x "$HOME/.local/bin/abtop"
+    else
+      echo "[warn] abtop download/checksum failed — install manually from https://github.com/graykode/abtop/releases"
+    fi
+    rm -rf "$AB_TMP"
+  fi
 fi
 
 # ── AI Engineer Coach (VS Code dashboard — anti-patterns, practice score) ─────

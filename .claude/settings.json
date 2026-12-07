@@ -25,11 +25,29 @@
       "Bash(git push * -f*)",
       "Bash(git push * main*)",
       "Bash(git push * master*)",
+      "Bash(git push * *:main*)",
+      "Bash(git push * *:master*)",
+      "Bash(git push * *:refs/heads/main*)",
+      "Bash(git push * *:refs/heads/master*)",
       "Bash(git push origin main*)",
       "Bash(git push origin master*)",
       "Bash(*ALLOW_DIRECT_MAIN_PUSH*)",
       "Bash(git reset --hard*)",
-      "Bash(git clean -f*)"
+      "Bash(git clean -f*)",
+      "Bash(*gh auth token*)",
+      "Bash(*gh repo delete*)",
+      "Bash(*print-access-token*)",
+      "Bash(*print-identity-token*)",
+      "Bash(*security find-generic-password*)",
+      "Bash(*security find-internet-password*)",
+      "Bash(*security dump-keychain*)",
+      "Read(~/.aws/**)",
+      "Read(~/.ssh/id_*)",
+      "Read(~/.config/gcloud/**)",
+      "Read(~/.config/gh/**)",
+      "Read(~/Library/Keychains/**)",
+      "Read(./.env)",
+      "Read(**/.env)"
     ]
   },
   "hooks": {
@@ -38,7 +56,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash .claude/hooks/session-start-cockpit.sh"
+            "command": "bash \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/session-start-cockpit.sh\""
           }
         ]
       }
@@ -48,18 +66,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash .claude/hooks/log-skill-run.sh"
+            "command": "bash \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/log-skill-run.sh\""
           }
         ]
       }
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Bash|Read|Edit|Write",
         "hooks": [
           {
             "type": "command",
-            "command": "bash -c '[ -f scripts/workflow_guard.py ] && exec python3 scripts/workflow_guard.py --harness claude-pre-tool; echo \"{}\"'",
+            "command": "bash -c 'f=\"${CLAUDE_PROJECT_DIR:-.}/scripts/workflow_guard.py\"; [ -f \"$f\" ] && exec python3 \"$f\" --harness claude-pre-tool; echo \"{}\"'",
             "timeout": 5
           }
         ]
@@ -67,10 +85,23 @@
     ],
     "PostToolUse": [
       {
+        "matcher": "*",
         "hooks": [
           {
             "type": "command",
-            "command": "bash -c '[ -f scripts/workflow_guard.py ] && exec python3 scripts/workflow_guard.py --harness claude-post-tool; echo \"{}\"'",
+            "command": "bash -c 'f=\"${CLAUDE_PROJECT_DIR:-.}/scripts/workflow_guard.py\"; [ -f \"$f\" ] && exec python3 \"$f\" --harness claude-post-tool; echo \"{}\"'",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'f=\"${CLAUDE_PROJECT_DIR:-.}/scripts/workflow_guard.py\"; [ -f \"$f\" ] && exec python3 \"$f\" --harness claude-post-tool-failure; echo \"{}\"'",
             "timeout": 5
           }
         ]
@@ -81,7 +112,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash -c '[ -f scripts/workflow_guard.py ] && exec python3 scripts/workflow_guard.py --harness claude-stop; echo \"{}\"'",
+            "command": "bash -c 'f=\"${CLAUDE_PROJECT_DIR:-.}/scripts/workflow_guard.py\"; [ -f \"$f\" ] && exec python3 \"$f\" --harness claude-stop; echo \"{}\"'",
             "timeout": 5
           }
         ]

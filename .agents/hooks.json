@@ -1,12 +1,19 @@
 {
   "workflow-guard": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "f=../.claude/hooks/session-start-cockpit.sh; [ -f \"$f\" ] || f=.claude/hooks/session-start-cockpit.sh; [ -f \"$f\" ] && exec bash \"$f\" --antigravity; echo \"{}\"",
+        "timeout": 5
+      }
+    ],
     "PreToolUse": [
       {
-        "matcher": "run_command",
+        "matcher": "run_command|read_file|view_file|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'f=../scripts/workflow_guard.py; [ -f \"$f\" ] || f=scripts/workflow_guard.py; [ -f \"$f\" ] && exec python3 \"$f\" --harness antigravity-pre-tool; echo \"{\\\"decision\\\":\\\"allow\\\"}\"'",
+            "command": "f=../scripts/workflow_guard.py; [ -f \"$f\" ] || f=scripts/workflow_guard.py; [ -f \"$f\" ] && exec python3 \"$f\" --harness antigravity-pre-tool; echo \"{\\\"decision\\\":\\\"allow\\\"}\"",
             "timeout": 5
           }
         ]
@@ -14,10 +21,11 @@
     ],
     "PostToolUse": [
       {
+        "matcher": "*",
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'f=../scripts/workflow_guard.py; [ -f \"$f\" ] || f=scripts/workflow_guard.py; [ -f \"$f\" ] && exec python3 \"$f\" --harness antigravity-post-tool; echo \"{}\"'",
+            "command": "f=../scripts/workflow_guard.py; [ -f \"$f\" ] || f=scripts/workflow_guard.py; [ -f \"$f\" ] && exec python3 \"$f\" --harness antigravity-post-tool; echo \"{}\"",
             "timeout": 5
           }
         ]
@@ -25,13 +33,9 @@
     ],
     "Stop": [
       {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh -c 'f=../scripts/workflow_guard.py; [ -f \"$f\" ] || f=scripts/workflow_guard.py; [ -f \"$f\" ] && exec python3 \"$f\" --harness antigravity-stop; echo \"{}\"'",
-            "timeout": 5
-          }
-        ]
+        "type": "command",
+        "command": "f=../scripts/workflow_guard.py; [ -f \"$f\" ] || f=scripts/workflow_guard.py; [ -f \"$f\" ] && exec python3 \"$f\" --harness antigravity-stop; echo \"{}\"",
+        "timeout": 5
       }
     ]
   }

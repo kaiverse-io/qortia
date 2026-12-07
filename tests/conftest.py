@@ -1,4 +1,4 @@
-"""Shared pytest fixtures, thread-budget defaults, and cgroup-aware worker sizing.
+"""Shared pytest fixtures, thread-budget defaults, cgroup worker sizing, and Hypothesis profiles.
 
 Keep heavy temporary artifacts (media, archives, large fixtures) inside ``tmp_path``
 and delete them explicitly during test/module teardown rather than waiting for
@@ -12,9 +12,6 @@ import math
 import os
 import pathlib
 
-# Cap BLAS/OpenMP thread pools at import time (before test collection imports
-# native extensions) so parallel workers do not oversubscribe CPU cores.
-# Explicit caller presets remain intact via setdefault.
 _THREAD_CAP_ENV_VARS: tuple[str, ...] = (
     "OMP_NUM_THREADS",
     "MKL_NUM_THREADS",
@@ -40,14 +37,7 @@ def _positive_int_env(names: tuple[str, ...]) -> int | None:
 
 
 def cgroup_cpu_count() -> int:
-    """Return container-aware CPU count for test worker sizing.
-
-    Order of precedence:
-    1. Explicit positive integer override in ``PYTEST_XDIST_AUTO_NUM_WORKERS``,
-       falling back to ``PYTEST_XDIST_WORKER_COUNT`` for compatibility.
-    2. Linux cgroup v2 ``/sys/fs/cgroup/cpu.max`` quota/period ceiling.
-    3. Process CPU affinity (``os.sched_getaffinity(0)``) or ``os.cpu_count()``.
-    """
+    """Return container-aware CPU count for test worker sizing."""
     override = _positive_int_env(_XDIST_WORKER_ENV_VARS)
     if override is not None:
         return override
@@ -78,3 +68,27 @@ if importlib.util.find_spec("xdist") is not None:
         """Cap ``-n auto`` workers to container cgroup CPU limits."""
         del session
         return cgroup_cpu_count()
+
+
+if importlib.util.find_spec("hypothesis") is not None:
+    from hypothesis import HealthCheck, settings
+
+    settings.register_profile(
+        "dev",
+        max_examples=25,
+        stateful_step_count=20,
+        deadline=None,
+        suppress_health_check=[HealthCheck.too_slow],
+    )
+    settings.register_profile(
+        "ci",
+        max_examples=200,
+        stateful_step_count=50,
+        deadline=None,
+        derandomize=True,
+        print_blob=True,
+        suppress_health_check=[HealthCheck.too_slow],
+    )
+    settings.load_profile(
+        os.environ.get("HYPOTHESIS_PROFILE", "ci" if os.environ.get("CI") else "dev")
+    )

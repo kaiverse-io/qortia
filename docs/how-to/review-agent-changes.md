@@ -1,3 +1,10 @@
+---
+kind: how-to
+status: active
+audience: developer
+last_reviewed: "2026-12-07"
+---
+
 # How to review a change an agent made
 
 The session that wrote a change is the weakest reviewer of it: it shares the assumptions that

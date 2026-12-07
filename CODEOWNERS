@@ -1,35 +1,37 @@
 # CODEOWNERS — https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
-# Each pattern is matched against the file path from the repo root.
 # Last matching pattern wins.
 
-# Default owner for everything
 *   @kaiverse-io/founders
 
-# ADRs require explicit sign-off
-docs/decisions/   @kaiverse-io/founders
-
-# The gates themselves. An agent that can edit the check can make any change pass it, so a
-# change here needs the owner's review, not just a green build (chassis#10).
-justfile                  @kaiverse-io/founders
-.github/workflows/        @kaiverse-io/founders
-.pre-commit-config.yaml   @kaiverse-io/founders
-.opengrep/                @kaiverse-io/founders
-.importlinter             @kaiverse-io/founders
-pyproject.toml            @kaiverse-io/founders
-.claude/settings.json     @kaiverse-io/founders
-.codex/                   @kaiverse-io/founders
-.mcp.json                 @kaiverse-io/founders
-AGENTS.md                 @kaiverse-io/founders
-CONSTITUTION.md           @kaiverse-io/founders
-# OUTCOMES.md + customers.md define who this serves and what `just verify` must prove;
-# weakening them unreviewed weakens the product/outcome gates.
+docs/decisions/                @kaiverse-io/founders
+justfile                       @kaiverse-io/founders
+.github/workflows/             @kaiverse-io/founders
+.devcontainer/                 @kaiverse-io/founders
+.pre-commit-config.yaml        @kaiverse-io/founders
+.opengrep/                     @kaiverse-io/founders
+.importlinter                  @kaiverse-io/founders
+pyproject.toml                 @kaiverse-io/founders
+.claude/settings.json          @kaiverse-io/founders
+.claude/hooks/                 @kaiverse-io/founders
+.codex/                        @kaiverse-io/founders
+.mcp.json                      @kaiverse-io/founders
+.agents/hooks.json             @kaiverse-io/founders
+.agents/skills/                @kaiverse-io/founders
+AGENTS.md                      @kaiverse-io/founders
+CONSTITUTION.md                @kaiverse-io/founders
 OUTCOMES.md                    @kaiverse-io/founders
 docs/explanation/customers.md  @kaiverse-io/founders
 scripts/check-no-push-main.sh  @kaiverse-io/founders
-# Skills are steering files too: an agent that can rewrite its own skills unreviewed can change
-# what it does. .agents/memory/ is deliberately not listed; agents write there routinely.
-.agents/skills/           @kaiverse-io/founders
-# Holdout boundary contracts & golden eval fixtures: agents cannot weaken or rewrite their own
-# grading harness unreviewed (chassis#74).
-tests/boundary/           @kaiverse-io/founders
-evals/dev/golden/         @kaiverse-io/founders
+scripts/workflow_guard.py      @kaiverse-io/founders
+scripts/surface_router.py      @kaiverse-io/founders
+scripts/check_anti_slop.py     @kaiverse-io/founders
+scripts/check_feature_map.py   @kaiverse-io/founders
+scripts/check_formal_models.py @kaiverse-io/founders
+scripts/mutate_diff.py         @kaiverse-io/founders
+scripts/ci-remote              @kaiverse-io/founders
+evals/metrics.py               @kaiverse-io/founders
+evals/dev/ablate_skill.py      @kaiverse-io/founders
+evals/dev/golden/              @kaiverse-io/founders
+tests/boundary/                @kaiverse-io/founders
+specs/                         @kaiverse-io/founders
+docs/models/                   @kaiverse-io/founders

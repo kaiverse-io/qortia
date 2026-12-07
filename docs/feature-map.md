@@ -1,3 +1,10 @@
+---
+kind: reference
+status: active
+audience: developer
+last_reviewed: "2026-12-07"
+---
+
 # Feature map
 
 > Where each user-visible feature starts, what code owns it, and which tests pin its behaviour.

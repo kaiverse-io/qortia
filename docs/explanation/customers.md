@@ -1,7 +1,8 @@
 ---
 kind: explanation
 status: draft
-last_reviewed: <!-- update when reviewing -->
+audience: developer
+last_reviewed: "2026-12-07"
 ---
 
 # Qortia — Customers, ICP & Discovery Log
