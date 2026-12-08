@@ -48,10 +48,23 @@ just worker -- --only embed
 Defaults: embedding model `bge-m3`, dimension `1024`. Per-tenant LiteLLM keys: `QORTIA_LITELLM_TENANT_KEYS` (see [ADR-003](docs/decisions/adrs/)).
 
 ```bash
-just ci          # lint + type-check + tests + docs + architecture coverage
 just e2e-embeddings mock   # remember → embed → recall smoke
-just fmt         # ruff format + fix
 ```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `just ci` | Exactly what CI runs: lint, types, import boundaries, anti-slop, MCP/skill hygiene, shell lint, file size, gate integrity, tests, formal models, docs links, architecture coverage |
+| `just preflight` | Fast (`<1s`) local static + anti-slop + rule-enforcer gate for inner-loop edits |
+| `just test-fast <paths>` | Fast targeted `pytest` run skipping the whole-package coverage floor |
+| `just ci-mutate-diff` | Diff-scoped AST mutation check against `origin/main` to catch assertion theatre |
+| `just ci-remote` | Push current feature branch and run full `just ci` on GitHub Actions cloud runners |
+| `just verify` | Run before calling a task done: `just ci` plus the project's own end-to-end checks |
+| `just fmt` | Auto-format (ruff) |
+| `just sync` | Sync deps with uv |
+| `just lint` | Run all pre-commit hooks |
+| `just metrics` | AI-usage cost report (requires codeburn) |
 
 ## Documentation
 

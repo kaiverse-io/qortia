@@ -25,6 +25,8 @@ scripts/check-no-push-main.sh  @kaiverse-io/founders
 scripts/workflow_guard.py      @kaiverse-io/founders
 scripts/surface_router.py      @kaiverse-io/founders
 scripts/check_anti_slop.py     @kaiverse-io/founders
+scripts/check_doc_truth.py     @kaiverse-io/founders
+scripts/check_mcp_and_skills.py @kaiverse-io/founders
 scripts/check_feature_map.py   @kaiverse-io/founders
 scripts/check_formal_models.py @kaiverse-io/founders
 scripts/mutate_diff.py         @kaiverse-io/founders
@@ -35,3 +37,4 @@ evals/dev/golden/              @kaiverse-io/founders
 tests/boundary/                @kaiverse-io/founders
 specs/                         @kaiverse-io/founders
 docs/models/                   @kaiverse-io/founders
+prompts/                       @kaiverse-io/founders

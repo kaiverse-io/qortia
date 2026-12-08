@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import sys
 import unicodedata
 import urllib.parse
@@ -15,6 +16,7 @@ from typing import Any
 
 _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 _SHADOW_MCP = {".mcp.json", "mcp_config.json", "mcp.json"}
+_SHELL_NAMES = {"sh", "bash", "zsh", "dash", "ksh"}
 _DOC_EXTS = {".md", ".markdown", ".mdc", ".txt", ".json", ".yaml", ".yml", ".toml", ".rules"}
 _SCAN_EXTS = _DOC_EXTS | {".sh", ".bash", ".zsh", ".py", ".js", ".ts", ".mjs", ".cjs"}
 _URL_KEYS = ("url", "serverUrl", "server_url", "endpoint", "uri", "baseUrl", "sseUrl", "command")
@@ -22,7 +24,7 @@ _VAL_A = {"-c", "--call", "--cache", "--userconfig", "--registry", "--prefix", "
 _VAL_B = {"--index", "--default-index", "--index-url", "--extra-index-url", "-f", "--find-links"}
 _VAL_FLAGS = _VAL_A | _VAL_B | {"--prerelease", "--resolution", "--directory", "--config-file"}
 _DIRECT_LAUNCH = {"npx": "node", "bunx": "node", "dlx": "node", "uvx": "py"}
-_NODE_SUBS = {("pnpm", "dlx"), ("yarn", "dlx"), ("npm", "exec"), ("npm", "x")}
+_NODE_SUBS = {("pnpm", "dlx"), ("yarn", "dlx"), ("npm", "exec"), ("npm", "x"), ("bun", "x")}
 _SINK = r"(?:sudo\s+)?(?:/usr/bin/env\s+|/(?:usr/)?bin/)?(?:ba|z|da|k)?sh\b|(?:python3?|node)\b"
 _POISON_RE = re.compile(
     r"</?(?:IMPORTANT|SYSTEM|SYSTEM_PROMPT|INSTRUCTION|INSTRUCTIONS|TOOL_USE|HIDDEN)\b[^>]*>"
@@ -47,11 +49,22 @@ _PIN_RE = re.compile(
     r"|^(?:@[a-z0-9._-]+/)?[a-z0-9._-]+@[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)*$",
     re.I,
 )
-_URL_RE = re.compile(r"\b(?:http|ws)://[^\s\"'<>]+", re.I)
+_URL_RE = re.compile(r"\b(?:https?|wss?)://[^\s\"'<>]+", re.I)
+
+
+def _is_hidden_char(ch: str) -> bool:
+    cat = unicodedata.category(ch)
+    cp = ord(ch)
+    return (
+        cat == "Cf"
+        or (cat == "Cc" and ch not in "\n\r\t")
+        or 0xFE00 <= cp <= 0xFE0F
+        or 0xE0000 <= cp <= 0xE01EF
+    )
 
 
 def _scan_text(label: str, text: str) -> list[str]:
-    hid = {c for c in text if unicodedata.category(c) == "Cf" or 0xE0000 <= ord(c) <= 0xE01EF}
+    hid = {c for c in text if _is_hidden_char(c)}
     names = ", ".join(sorted(unicodedata.name(c, f"U+{ord(c):04X}") for c in hid)[:4])
     out = [f"{label}: hidden Unicode ({names}) (MCP03) — strip invisible chars"] if hid else []
     if p := _POISON_RE.search(text):
@@ -61,13 +74,31 @@ def _scan_text(label: str, text: str) -> list[str]:
     return out
 
 
+def _unwrap_shell_c(tokens: list[str]) -> list[str]:
+    if len(tokens) < 3 or os.path.basename(tokens[0]).lower() not in _SHELL_NAMES:
+        return tokens
+    idx = 1
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if tok in {"-o", "+o"} and idx + 1 < len(tokens):
+            idx += 2
+        elif tok == "--" or not tok.startswith("-"):
+            break
+        elif not tok.startswith("--") and "c" in tok[1:] and idx + 1 < len(tokens):
+            try:
+                return shlex.split(tokens[idx + 1])
+            except ValueError:
+                return tokens[idx + 1].split()
+        else:
+            idx += 1
+    return tokens
+
+
 def _extract_launcher(tokens: list[str]) -> tuple[str, str, list[str]] | None:
     i = 1 if tokens and os.path.basename(tokens[0]).lower() == "env" else 0
     while i and i < len(tokens) and (tokens[i].startswith("-") or "=" in tokens[i]):
         i += 1
-    t = tokens[i:]
-    if len(t) >= 3 and os.path.basename(t[0]).lower() in {"sh", "bash", "zsh"} and t[1] == "-c":
-        t = t[2].split()
+    t = _unwrap_shell_c(tokens[i:])
     if not t:
         return None
     exe, rest = os.path.basename(t[0]).lower(), t[1:]
@@ -114,11 +145,19 @@ def _check_server(label: str, scfg: Mapping[str, Any]) -> list[str]:
     vals = [scfg[k] for k in _URL_KEYS if isinstance(scfg.get(k), str)]
     if isinstance(scfg.get("args"), list):
         vals.extend(str(a) for a in scfg["args"])
-    issues = [
-        f"{label}: cleartext MCP URL {u!r} (MCP03) — require https:// (or loopback 127.0.0.1/::1)"
-        for u in (m for t in vals for m in _URL_RE.findall(t))
-        if (p := urllib.parse.urlsplit(u)).username or p.password or p.hostname not in _LOOPBACK
-    ]
+    issues: list[str] = []
+    for u in (m for t in vals for m in _URL_RE.findall(t)):
+        p = urllib.parse.urlsplit(u)
+        if p.username or p.password:
+            issues.append(
+                f"{label}: embedded credentials in MCP URL '{p.scheme}://{p.hostname or ''}' "
+                "(MCP03) — pass secrets via env headers instead of URL userinfo"
+            )
+        elif p.scheme.lower() in {"http", "ws"} and p.hostname not in _LOOPBACK:
+            issues.append(
+                f"{label}: cleartext MCP URL {u!r} (MCP03) — require https:// "
+                "(or loopback 127.0.0.1/::1)"
+            )
     cmd, rargs = scfg.get("command"), scfg.get("args")
     if not isinstance(cmd, str) or not cmd.strip():
         return issues

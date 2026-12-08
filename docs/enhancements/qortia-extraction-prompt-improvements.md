@@ -11,11 +11,11 @@ status: implemented
 **Scope:** `platform/app/qortia/remember.py`, `platform/app/qortia/reflect.py`
 **ADR required:** No — prompt engineering change only; no schema, API contract,
 or dependency change
-**Depends on:** None (but complements `docs/enhancements/qortia-memory-quality.md`
+**Depends on:** None (but complements `host-repo:docs/enhancements/qortia-memory-quality.md`
 G2/G3 — content floor and dedup)
 **GitHub issue:** #75
-**Research source:** `docs/research/memory-framework-comparison.md` §3 (Mem0
-extraction pipeline) and §12 (Adopt from Mem0 table). `docs/research/zep-graphiti-review.md`
+**Research source:** `host-repo:docs/research/memory-framework-comparison.md` §3 (Mem0
+extraction pipeline) and §12 (Adopt from Mem0 table). `host-repo:docs/research/zep-graphiti-review.md`
 §3 (Graphiti negative-example extraction lists). Mem0 V3 `ADDITIVE_EXTRACTION_PROMPT`
 (~800 lines) and Graphiti `extract_nodes.py` (~500 lines).
 

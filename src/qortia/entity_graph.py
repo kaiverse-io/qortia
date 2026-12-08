@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 from typing import Any
 
 from qortia import config
@@ -12,6 +13,7 @@ from qortia.chat import chat_completion
 from qortia.db import get_main_pool
 
 logger = logging.getLogger(__name__)
+_SUMMARY_PROMPT_PATH = Path(__file__).resolve().parents[2] / "prompts" / "entity_summary_merge.md"
 
 
 async def _update_entity_summary(
@@ -39,10 +41,9 @@ async def _update_entity_summary(
         return existing_summary
     try:
         prompt = (
-            f"Existing summary: {existing_summary}\n\n"
-            f"New information: {new_memory_content[:300]}\n\n"
-            "Update the summary to incorporate the new information. "
-            "Be concise (2-3 sentences). Preserve named entities and temporal qualifiers."
+            _SUMMARY_PROMPT_PATH.read_text(encoding="utf-8")
+            .strip()
+            .format(existing_summary=existing_summary, new_memory=new_memory_content[:300])
         )
         content = await chat_completion(
             model=model,

@@ -22,7 +22,7 @@ metadata:
    phase tokens), and skill inventory + prune signals in one pass. If `~/.claude/projects/<slug>/memory/`
    exists, inspect it read-only without copying personal context into the repo.
 
-2. **Route every lesson via the check-first hierarchy (`/correct` protocol).** Cross-check each memory
+2. **Route every lesson via the check-first hierarchy (check-first correction protocol).** Cross-check each memory
    entry, `.agents/memory/papercuts.md` item, `friction.jsonl` failure, and `ctx` hit against existing
    gates and `AGENTS.md`. Route unpromoted lessons in strict priority order:
    - **Deterministic check first:** Mechanical or repeatable failures (pattern/syntax violations,

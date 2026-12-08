@@ -16,11 +16,22 @@ is_protected_ref() {
   [[ "$ref" == "main" || "$ref" == "master" || "$ref" == "refs/heads/main" || "$ref" == "refs/heads/master" ]]
 }
 
-if is_protected_ref "${PRE_COMMIT_REMOTE_BRANCH:-}"; then
-  fail "${PRE_COMMIT_REMOTE_BRANCH#refs/heads/}"
+saw_ref=0
+for arg in "$@"; do
+  if is_protected_ref "${arg#*:}"; then
+    fail "${arg#*:}"
+  elif [[ "$arg" == "--tags" || "$arg" == refs/tags/* ]]; then
+    saw_ref=1
+  fi
+done
+
+if [[ -n "${PRE_COMMIT_REMOTE_BRANCH:-}" ]]; then
+  if is_protected_ref "$PRE_COMMIT_REMOTE_BRANCH"; then
+    fail "${PRE_COMMIT_REMOTE_BRANCH#refs/heads/}"
+  fi
+  saw_ref=1
 fi
 
-saw_ref=0
 if [[ ! -t 0 ]]; then
   while read -r _local_ref _local_sha remote_ref _remote_sha; do
     [[ -n "${remote_ref:-}" ]] || continue
@@ -29,6 +40,9 @@ if [[ ! -t 0 ]]; then
       fail "${remote_ref#refs/heads/}"
     fi
   done
+  if [[ "$saw_ref" -eq 0 && -z "${PRE_COMMIT_LOCAL_BRANCH:-}" && -z "${PRE_COMMIT_FROM_REF:-}" ]]; then
+    exit 0
+  fi
 fi
 
 if [[ "$saw_ref" -eq 0 ]]; then

@@ -9,12 +9,29 @@ from typing import Any
 
 SURFACE_GLOBS: dict[str, tuple[str, ...]] = {
     "auth_security": (
-        "*auth*",
+        "auth/**",
+        "**/auth/**",
+        "auth.py",
+        "auth_*.py",
+        "*_auth.py",
         "*security*",
         "*oauth*",
-        "*token*",
+        "*jwt*",
+        "*rbac*",
+        "iam/**",
+        "**/iam/**",
+        "iam.py",
+        "iam_*.py",
+        "*_iam.py",
+        "*permissions*",
+        "tokens.py",
+        "auth_token*",
+        "*_token.py",
+        "token_*.py",
         "*secret*",
-        "*policy*",
+        "policy/**",
+        "**/policy/**",
+        "policy.py",
         "*sandbox*",
         "CODEOWNERS",
         ".mcp.json",
@@ -24,6 +41,7 @@ SURFACE_GLOBS: dict[str, tuple[str, ...]] = {
         "scripts/workflow_guard.py",
         "scripts/surface_router.py",
         "scripts/check_anti_slop.py",
+        "scripts/check_mcp_and_skills.py",
     ),
     "prompts_agents": (
         "prompts/**",
@@ -42,8 +60,21 @@ SURFACE_GLOBS: dict[str, tuple[str, ...]] = {
         "cloudbuild*.yaml",
         "cloudbuild*.yml",
         ".devcontainer/**",
+        "justfile",
+        ".importlinter",
+        ".pre-commit-config.yaml",
     ),
-    "core": ("src/*/core/**",),
+    "core": (
+        "src/*/core/**",
+        "src/*/core.py",
+        "src/*/domain/**",
+        "src/*/domain.py",
+        "src/*/domain_*.py",
+    ),
+    "state_machine": (
+        "specs/**",
+        "docs/models/**",
+    ),
     "deps": (
         "pyproject.toml",
         "uv.lock",
@@ -58,7 +89,7 @@ HIGH_RISK_SURFACES: frozenset[str] = frozenset(
 )
 
 _STATE_DIFF_RE = re.compile(
-    r"^\+.*\b(Enum|IntEnum|StrEnum|Literal\[|status\b|state\b|transition|lock\b|retry)\b",
+    r"^\+(?!\+\+\s).*\b(Enum|IntEnum|StrEnum|Literal\[|status\b|state\b|transition|lock\b|retry)\b",
     re.MULTILINE,
 )
 
@@ -68,6 +99,15 @@ _ALLOWED_ROOT_DOC_BASENAMES: frozenset[str] = frozenset(
 )
 _PROTECTED_DOC_BASENAMES: frozenset[str] = frozenset(
     {"CONSTITUTION.md", "OUTCOMES.md", "AGENTS.md", "CLAUDE.md"}
+)
+_NON_DOC_PREFIXES: tuple[str, ...] = (
+    "prompts/",
+    ".agents/",
+    ".claude/",
+    ".codex/",
+    ".github/",
+    "specs/",
+    "docs/models/",
 )
 _WRITE_TOOLS: frozenset[str] = frozenset(
     {
@@ -95,7 +135,7 @@ def _matches_any(path: str, globs: tuple[str, ...]) -> bool:
     for pat in globs:
         if fnmatch.fnmatch(path, pat) or fnmatch.fnmatch(name, pat):
             return True
-        if "**/" in pat and fnmatch.fnmatch(path, pat.replace("**/", "")):
+        if "**/" in pat and fnmatch.fnmatch(path, pat.replace("**/", "", 1)):
             return True
         if pat.endswith("/**"):
             prefix = pat[:-3]
@@ -111,9 +151,7 @@ def is_doc_or_chore_only(paths: Iterable[str]) -> bool:
         return True
     for p in cleaned:
         base = p.rsplit("/", 1)[-1]
-        if base in _PROTECTED_DOC_BASENAMES:
-            return False
-        if p.startswith(("prompts/", ".agents/", ".claude/", ".codex/", ".github/")):
+        if base in _PROTECTED_DOC_BASENAMES or p.startswith(_NON_DOC_PREFIXES):
             return False
         if "/" not in p:
             if p in _ALLOWED_ROOT_DOC_BASENAMES:
@@ -200,9 +238,7 @@ def evaluate_stop_hook(
 
     surfaces = classify_paths(paths, diff_text_by_path=diff_text_by_path)
     risky = sorted(s for s in surfaces if s in HIGH_RISK_SURFACES)
-    if not risky:
-        return {"decision": "allow"}
-    if ran_targeted_test and ran_surface_audit:
+    if not risky or (ran_targeted_test and ran_surface_audit):
         return {"decision": "allow"}
 
     missing: list[str] = []

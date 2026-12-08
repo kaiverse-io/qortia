@@ -28,10 +28,11 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=ghcr.io/astral-sh/uv:0.7.12 /uv /uvx /usr/local/bin/
+COPY --from=ghcr.io/astral-sh/uv:0.12.3 /uv /uvx /usr/local/bin/
 COPY --from=gitleaks-build /usr/local/bin/gitleaks /usr/local/bin/gitleaks
 
 ARG JUST_VERSION=1.56.0
+# manual-pin (update SHA256 below together with OPENGREP_VERSION)
 ARG OPENGREP_VERSION=1.26.0
 ARG OPENGREP_X86_SHA256=40c21299eeddabf743b856daa843d24f9d4a027130671cd45b3b21776fd9ab26
 ARG OPENGREP_ARM64_SHA256=3042a3b1aa98fa93407b9d66a45ab1f179b5b367e76965f56afdbd2c038fb1fa

@@ -35,7 +35,7 @@ routing was already superseded by a single multilingual BGE-M3 space — keep th
    - `QORTIA_EMBEDDING_MODEL` (default `bge-m3`)
    - `QORTIA_EMBEDDING_DIMENSION` (default `1024`)
    - existing `QORTIA_LITELLM_URL` / `QORTIA_LITELLM_API_KEY`
-2. **One module** `qortia.embeddings` owns all `/embeddings` HTTP calls
+2. **One module** `qortia.embeddings` owns all `.../embeddings` HTTP calls
    (`embed_text`, `embed_query` with cache, `validate_embedding_config`).
 3. **Schema constant** `SCHEMA_EMBEDDING_DIMENSION = 1024` must match migration V1;
    startup errors if settings.dimension differs (dimension change = migration +

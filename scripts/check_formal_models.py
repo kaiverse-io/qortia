@@ -13,7 +13,9 @@ from pathlib import Path
 
 MODEL_DIRS = ("specs", "docs/models")
 MODEL_SUFFIXES = (".qnt", ".tla", ".lean", ".fsm.json")
-_HEADER_RE = re.compile(r"^\s*(?:#|//|\\\*|--)\s*(covers|sync_commit|chart_file)\s*:\s*(.+?)\s*$")
+_HEADER_RE = re.compile(
+    r"^\s*(?:#|//|\\\*|--|\(\*+|\*)\s*(covers|sync_commit|chart_file)\s*:\s*(.+?)\s*(?:\*\))?\s*$"
+)
 _SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
 
 
@@ -67,7 +69,7 @@ def _check_git_sync(root: Path, model_rel: str, sync_commit: str, covers: list[s
     if cat.returncode != 0 or cat.stdout.strip() != "commit":
         return [f"{model_rel}: sync_commit {sync_commit} does not exist in git history"]
     diff = subprocess.run(  # noqa: S603 -- git resolved via shutil.which
-        [git_exe, "-C", str(root), "diff", "--name-only", f"{sync_commit}..HEAD", "--", *covers],
+        [git_exe, "-C", str(root), "diff", "--name-only", sync_commit, "--", *covers],
         capture_output=True,
         text=True,
         check=False,
@@ -95,7 +97,9 @@ def _parse_fsm_json(
     sync_commit = str(data.get("sync_commit") or "").strip()
     chart_rel = str(data.get("chart_file") or f"{rel[:-9]}.mmd").strip()
     rendered = compile_fsm_mermaid(data)
-    chart_path = root / chart_rel
+    chart_path = (root / chart_rel).resolve()
+    if not chart_path.is_relative_to(root.resolve()):
+        return [], "", [f"{rel}: chart_file {chart_rel!r} escapes repository root"]
     errs: list[str] = []
     if write_charts:
         chart_path.parent.mkdir(parents=True, exist_ok=True)

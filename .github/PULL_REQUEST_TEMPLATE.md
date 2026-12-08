@@ -12,4 +12,4 @@
 - [ ] `just verify` (`just ci` + outcome checks) passed locally (or targeted checks noted)
 - [ ] For agent-authored PRs: fresh-context Blind Witness review (`APPROVE`) on final HEAD SHA, zero `Co-authored-by` trailers
 - [ ] Human approval gates preserved for destructive / external-spend actions (when applicable)
-- [ ] `/docs-drafter` / `llms.txt` updated if user-visible behavior changed
+- [ ] `docs/` updated if user-visible behavior changed

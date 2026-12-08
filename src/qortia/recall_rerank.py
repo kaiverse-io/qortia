@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 from uuid import UUID
 
 from qortia import config
@@ -13,6 +14,7 @@ from qortia.db import get_main_pool, tenant_transaction
 from qortia.models import RecallResult
 
 logger = logging.getLogger(__name__)
+_RERANK_PROMPT_PATH = Path(__file__).resolve().parents[2] / "prompts" / "recall_rerank.md"
 
 
 async def _llm_rerank(
@@ -38,9 +40,9 @@ async def _llm_rerank(
             f"{i + 1}. [{r.type}] {r.content[:200]}" for i, r in enumerate(results)
         )
         prompt = (
-            f"Query: {query}\n\nResults:\n{numbered}\n\n"
-            f"Return a JSON array of result numbers in order of relevance. "
-            f"Example: [3, 1, 2]. Include all {len(results)} numbers."
+            _RERANK_PROMPT_PATH.read_text(encoding="utf-8")
+            .strip()
+            .format(query=query, numbered=numbered, count=len(results))
         )
 
         content = await chat_completion(

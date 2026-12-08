@@ -584,7 +584,7 @@ chunk's raw cosine score was at or below this threshold after competing with
 episodic memories in the fused result set, causing it to be excluded before MMR
 selection.
 
-The original 16k spec (see `docs/archive/implementation-plans/16k-recall-quality.md`)
+The original 16k spec (see `host-repo:docs/archive/implementation-plans/16k-recall-quality.md`)
 proposed a full cross-encoder reranking step via LiteLLM's reranker endpoint.
 This was evaluated and rejected for this iteration for the following reasons:
 
@@ -706,7 +706,7 @@ knowledge boost integration path.
 The cross-encoder reranking path (original 16k spec) remains the right long-term
 solution for `recall_profile=thorough`. When a reranker model is available in the
 LiteLLM config, implement `_cross_encoder_rerank()` as described in
-`docs/archive/implementation-plans/16k-recall-quality.md` and gate it behind
+`host-repo:docs/archive/implementation-plans/16k-recall-quality.md` and gate it behind
 `recall_profile=thorough`. The keyword boost can remain as a pre-MMR signal even
 when the cross-encoder is present — it is cheap and complementary.
 
@@ -1192,7 +1192,7 @@ simpler architecture, no per-call API cost.
 **MRL opportunity:** BGE-M3 natively supports Matryoshka Representation Learning —
 embeddings can be truncated to 256 or 512 dims at query time with minimal quality
 loss (~2–3% on MTEB). This is documented as a future optimisation in
-`docs/enhancements/qortia-memory-quality.md` (G5 — not yet numbered, to be added).
+`host-repo:docs/enhancements/qortia-memory-quality.md` (G5 — not yet numbered, to be added).
 
 **Indic NER routing (Amendment A) is unaffected.** BGE-M3 handles embedding for
 all languages. The spaCy Indic NER models (`hi_core_news_sm`, `xx_ent_wiki_sm`)
@@ -1216,7 +1216,7 @@ correct for homogeneous fleets and incorrect for heterogeneous fleets where agen
 serve different principals with different information entitlements.
 
 Code review of `remember.py`, `recall.py`, `db.py`, and `provisioning.py` identified
-nine concrete gaps (G1–G9) documented in `docs/enhancements/org-memory-rbac.md`.
+nine concrete gaps (G1–G9) documented in `host-repo:docs/enhancements/org-memory-rbac.md`.
 The most critical: all agents read all handoffs in their boot context (G1), all agents
 can recall all org memory regardless of sensitivity (G2–G3), and the proposed RLS
 migration would silently zero all org reads if `tenant_transaction` is not updated
@@ -1338,8 +1338,8 @@ Files changed:
 - `platform/tests/unit/test_rbac.py` — 19 new unit tests
 - `platform/tests/unit/test_recall_pipeline.py` — mock updated
 - `platform/tests/unit/test_incremental_reflect.py` — mock updated
-- `docs/decisions/adrs/adr-080.md` — this file
-- `docs/decisions/adr-log.md` — ADR-080 row added
+- `host-repo:docs/decisions/adrs/adr-080.md` — this file
+- `host-repo:docs/decisions/adr-log.md` — ADR-080 row added
 
 Test gate at merge: 798/798 unit tests passing, 3 skipped.
 
@@ -1644,7 +1644,7 @@ In `_embed_single_row`, short_term memories return early before the ollama call.
 **Status:** Accepted
 **Date:** 2026-05-30
 **Phase:** Post-Tenant-0 hardening (Advanced Qortia)
-**Supersedes:** the implementation approach in `docs/qortia/enhancements/recall-cross-encoder-profiles.md` §2.1
+**Supersedes:** the implementation approach in `host-repo:docs/qortia/enhancements/recall-cross-encoder-profiles.md` §2.1
 
 ---
 
@@ -1660,9 +1660,9 @@ with candidate over-fetch.
 The enhancement doc's central premise — that BGE-Reranker-v2-M3 "runs on the same
 infrastructure with no new operational dependency" by adding
 `model: ollama/bge-reranker-v2-m3` to `litellm.config.yaml` and calling LiteLLM's
-`/rerank` — was **verified false** during pre-implementation review:
+`.../rerank` — was **verified false** during pre-implementation review:
 
-1. **LiteLLM does not support ollama as a rerank provider.** Calling `/rerank` with
+1. **LiteLLM does not support ollama as a rerank provider.** Calling `.../rerank` with
    an `ollama/*` model returns `Unsupported provider: ollama`
    (BerriAI/litellm#12187, open as of 2026). Our pin is `v1.83.7-stable`
    (`docker-compose.yml`). LiteLLM rerank providers are Cohere, Jina, Infinity,
@@ -1696,7 +1696,7 @@ an agent explicitly requests one.
 BGE-Reranker-v2-M3 is served by an in-cluster **Infinity** container
 (`michaelf34/infinity`, exact-pinned tag) exposing a Cohere/OpenAI-compatible
 rerank endpoint. LiteLLM proxies it as an `infinity` rerank provider — a path
-LiteLLM **does** support. `recall_rerank.py` calls LiteLLM `/rerank` exactly as
+LiteLLM **does** support. `recall_rerank.py` calls LiteLLM `.../rerank` exactly as
 the enhancement doc's `_cross_encoder_rerank` sketch intended; only the LiteLLM
 model entry changes from `ollama/...` to an Infinity-backed entry.
 
@@ -1926,7 +1926,7 @@ to `qortia_session_reads` / `qortia_outcome_records` in production.
 
 | Alternative | Why rejected |
 |---|---|
-| `ollama/bge-reranker-v2-m3` via LiteLLM `/rerank` | LiteLLM returns `Unsupported provider: ollama` (litellm#12187). Infeasible on our pin. |
+| `ollama/bge-reranker-v2-m3` via LiteLLM `.../rerank` | LiteLLM returns `Unsupported provider: ollama` (litellm#12187). Infeasible on our pin. |
 | Ollama `/api/rerank` called directly from `recall_rerank.py` | Experimental, not in stable ollama; would float an unpinned capability against our exact-pin discipline. |
 | Cohere / Jina hosted rerank API | Egresses tenant memory content off-cluster — violates tenant isolation. |
 | Implement candidate over-fetch now | Touches 6 hardcoded search limits; moves Recall@5/MRR; cannot verify offline. Gated behind live eval harness. |

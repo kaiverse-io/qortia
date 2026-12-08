@@ -8,7 +8,7 @@ last_reviewed: "2026-12-07"
 ## Workflow
 
 1. Branch off `main`.
-2. Make changes; run `just fmt` then `just ci` locally — CI must be green before pushing.
+2. Make changes; run `just fmt` and `just preflight` in the inner loop, then `just ci` (or `just ci-remote` on cloud runners) — CI must be green before merging.
 3. Commit with [conventional commits](https://www.conventionalcommits.org/):
    `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`, `perf:`.
 4. Open a PR; all CI checks must pass.
@@ -55,4 +55,4 @@ Copy `docs/decisions/adrs/adr-000-madr-template.md`, increment the number, fill 
 
 ## Guardrail rules
 
-See the **Forbidden patterns** section of `AGENTS.md` — these apply to humans and agents equally.
+See the **Hard rules & invariants** and **Rule-to-enforcer map** sections of `AGENTS.md` — these apply to humans and agents equally.

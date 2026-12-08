@@ -2,7 +2,7 @@ rules:
   - id: no-inline-prompt-literals
     languages: [python]
     patterns:
-      - pattern-regex: '(?is)\b[a-z0-9_]*(?:prompt|system_prompt|instructions)[a-z0-9_]*\b(?:\s*:[^=\n]+)?\s*[:=]\s*[furb]{0,2}(?:"""|\x27\x27\x27).{200,}?(?:"""|\x27\x27\x27)'
+      - pattern-regex: '(?is)\b[a-z0-9_]*(?:prompt|system_prompt|instructions)[a-z0-9_]*\b(?:\s*:[^=\n]+)?\s*[:=]\s*(?:[furb]{0,2}"""(?:(?!""")[\s\S]){200,}"""|[furb]{0,2}\x27\x27\x27(?:(?!\x27\x27\x27)[\s\S]){200,}\x27\x27\x27|\(\s*(?=[furb]{0,2}["\x27])(?:(?!\)[ \t]*(?:#[^\n]*)?(?:\r?\n|$))[\s\S]){200,}\)[ \t]*(?:#[^\n]*)?(?:\r?\n|$))'
     message: >
       Inline prompt literal (200+ chars) assigned to a prompt-shaped name. Prompts are
       versioned artifacts (12-factor-agents F2) — move this text to `prompts/<name>.md`

@@ -24,33 +24,38 @@ jobs:
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
           enable-cache: false
 
       - name: Install just
         env:
-          # Pinned release binary, not the unpinned upstream install script piped to bash
-          # (same as chassis's own CI and post-create.sh).
+          # Pinned release binary verified against upstream SHA256SUMS, not the unpinned
+          # upstream install script piped to bash (same as chassis's own CI and post-create.sh).
           # renovate: datasource=github-releases depName=casey/just extractVersion=^(?<version>.*)$
           JUST_VERSION: "1.56.0"
         run: |
           arch="$(uname -m)"
           case "$arch" in
-            x86_64) just_arch=x86_64; sha="fa2a8ec1015d9df5330941ade12437488fc40d33f9c9f8cd4eb70a26de11b639" ;;
-            aarch64|arm64) just_arch=aarch64; sha="c8c1d656e9f47569ec1ae2bf8779af2621cdeea6bbbba3b0cacd64f951d25e2b" ;;
+            x86_64) just_arch=x86_64 ;;
+            aarch64|arm64) just_arch=aarch64 ;;
             *) echo "unsupported arch: $arch"; exit 1 ;;
           esac
           tmp="$(mktemp -d)"
+          just_asset="just-${JUST_VERSION}-${just_arch}-unknown-linux-musl.tar.gz"
+          just_base="https://github.com/casey/just/releases/download/${JUST_VERSION}"
           curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors \
-            "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-${just_arch}-unknown-linux-musl.tar.gz" \
-            -o "$tmp/just.tar.gz"
+            "${just_base}/${just_asset}" -o "$tmp/just.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors \
+            "${just_base}/SHA256SUMS" -o "$tmp/SHA256SUMS"
+          sha="$(grep " ${just_asset}\$" "$tmp/SHA256SUMS" | awk '{print $1}')"
+          test -n "$sha"
           echo "$sha  $tmp/just.tar.gz" | sha256sum -c -
           sudo tar -xzf "$tmp/just.tar.gz" -C /usr/local/bin just
           rm -rf "$tmp"
@@ -79,6 +84,7 @@ jobs:
 
       - name: Install opengrep
         env:
+          # manual-pin (update SHA256 below together with OPENGREP_VERSION)
           OPENGREP_VERSION: "1.26.0"
         run: |
           arch="$(uname -m)"
@@ -103,14 +109,19 @@ jobs:
         run: |
           arch="$(uname -m)"
           case "$arch" in
-            x86_64) la=x86_64; sha="1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a" ;;
-            aarch64|arm64) la=aarch64; sha="91a7bd65685da41b90ccb9bc867a3d649a7818042dae04ff405e55a25bddee4c" ;;
+            x86_64) la=x86_64 ;;
+            aarch64|arm64) la=aarch64 ;;
             *) echo "unsupported arch: $arch"; exit 1 ;;
           esac
           tmp="$(mktemp -d)"
+          ly_asset="lychee-${la}-unknown-linux-gnu.tar.gz"
+          ly_base="https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}"
           curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors \
-            "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/lychee-${la}-unknown-linux-gnu.tar.gz" \
-            -o "$tmp/lychee.tar.gz"
+            "${ly_base}/${ly_asset}" -o "$tmp/lychee.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors \
+            "${ly_base}/${ly_asset}.sha256" -o "$tmp/lychee.sha256"
+          sha="$(awk '{print $1}' "$tmp/lychee.sha256")"
+          test -n "$sha"
           echo "$sha  $tmp/lychee.tar.gz" | sha256sum -c -
           tar -xzf "$tmp/lychee.tar.gz" -C "$tmp"
           sudo install -m 0755 "$(find "$tmp" -type f -name lychee | head -1)" /usr/local/bin/lychee

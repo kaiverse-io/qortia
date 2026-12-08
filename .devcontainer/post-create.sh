@@ -4,6 +4,7 @@
 set -euo pipefail
 
 export PATH="$HOME/.local/bin:$PATH"
+mkdir -p "$HOME/.local/bin"
 
 # ── Fix root-owned named-volume mounts ────────────────────────────────────────
 # Docker creates a brand-new named volume's mount point as root:root before this
@@ -14,7 +15,7 @@ export PATH="$HOME/.local/bin:$PATH"
 sudo chown -R vscode:vscode "$HOME/.cache" 2>/dev/null || true
 
 # ── Docker-outside-of-docker socket permission fix (no-op unless enabled) ─────
-# If the project was stamped with enable_docker_outside_of_docker (default: true),
+# If the project was stamped with enable_docker_outside_of_docker (default: false),
 # devcontainer.json carries the docker-outside-of-docker feature + docker.sock
 # mount, and the socket's host-side ownership/GID frequently does
 # not match this container's pre-baked `docker` group (root:root inside a Docker
@@ -52,7 +53,7 @@ if ! command -v uv >/dev/null 2>&1; then
     if curl --proto '=https' --tlsv1.2 -fsSL "$UV_BASE/$UV_ASSET" -o "$UV_TMP/uv.tar.gz" \
        && curl --proto '=https' --tlsv1.2 -fsSL "$UV_BASE/$UV_ASSET.sha256" -o "$UV_TMP/uv.tar.gz.sha256"; then
       UV_WANT=$(awk '{print $1}' "$UV_TMP/uv.tar.gz.sha256")
-      UV_GOT=$(sha256sum "$UV_TMP/uv.tar.gz" | awk '{print $1}')
+      UV_GOT=$( (sha256sum "$UV_TMP/uv.tar.gz" 2>/dev/null || shasum -a 256 "$UV_TMP/uv.tar.gz") | awk '{print $1}')
       [ -n "$UV_WANT" ] && [ "$UV_WANT" = "$UV_GOT" ] && UV_OK=1
     fi
     if [ -n "$UV_OK" ]; then
@@ -67,6 +68,7 @@ if ! command -v uv >/dev/null 2>&1; then
     echo "[warn] no prebuilt uv asset for $(uname -s)-$(uname -m) — install manually from https://github.com/astral-sh/uv/releases"
   fi
   export PATH="$HOME/.local/bin:$PATH"
+mkdir -p "$HOME/.local/bin"
 fi
 
 # ── just (task runner) ────────────────────────────────────────────────────────
@@ -93,7 +95,7 @@ if ! command -v just >/dev/null 2>&1; then
     if curl --proto '=https' --tlsv1.2 -fsSL "$JUST_BASE/$JUST_ASSET" -o "$JUST_TMP/just.tar.gz" \
        && curl --proto '=https' --tlsv1.2 -fsSL "$JUST_BASE/SHA256SUMS" -o "$JUST_TMP/SHA256SUMS"; then
       JUST_WANT=$(grep " ${JUST_ASSET}\$" "$JUST_TMP/SHA256SUMS" | awk '{print $1}')
-      JUST_GOT=$(sha256sum "$JUST_TMP/just.tar.gz" | awk '{print $1}')
+      JUST_GOT=$( (sha256sum "$JUST_TMP/just.tar.gz" 2>/dev/null || shasum -a 256 "$JUST_TMP/just.tar.gz") | awk '{print $1}')
       [ -n "$JUST_WANT" ] && [ "$JUST_WANT" = "$JUST_GOT" ] && JUST_OK=1
     fi
     if [ -n "$JUST_OK" ]; then
@@ -120,49 +122,54 @@ if ! command -v gitleaks >/dev/null 2>&1; then
   echo "→ Installing gitleaks …"
   # renovate: datasource=github-releases depName=gitleaks/gitleaks extractVersion=^v(?<version>.*)$
   GITLEAKS_VERSION="8.21.2"
-  ARCH=$(uname -m)
-  case "$ARCH" in arm64|aarch64) GA="arm64" ;; x86_64) GA="x64" ;; *) GA="" ;; esac
-  if [ -n "$GA" ]; then
+  case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64)              GL_ASSET="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" ;;
+    Linux-aarch64|Linux-arm64) GL_ASSET="gitleaks_${GITLEAKS_VERSION}_linux_arm64.tar.gz" ;;
+    Darwin-arm64)              GL_ASSET="gitleaks_${GITLEAKS_VERSION}_darwin_arm64.tar.gz" ;;
+    Darwin-x86_64)             GL_ASSET="gitleaks_${GITLEAKS_VERSION}_darwin_x64.tar.gz" ;;
+    *)                         GL_ASSET="" ;;
+  esac
+  if [ -n "$GL_ASSET" ]; then
     TMP=$(mktemp -d)
-    GL_ASSET="gitleaks_${GITLEAKS_VERSION}_linux_${GA}.tar.gz"
     GL_BASE="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
     if curl --proto '=https' --tlsv1.2 -fsSL "$GL_BASE/$GL_ASSET" -o "$TMP/gl.tar.gz" \
        && curl --proto '=https' --tlsv1.2 -fsSL "$GL_BASE/gitleaks_${GITLEAKS_VERSION}_checksums.txt" -o "$TMP/sums" \
-       && [ "$(grep " ${GL_ASSET}\$" "$TMP/sums" | awk '{print $1}')" = "$(sha256sum "$TMP/gl.tar.gz" | awk '{print $1}')" ]; then
-      tar -xzf "$TMP/gl.tar.gz" -C "$TMP" gitleaks && mv "$TMP/gitleaks" "$HOME/.local/bin/gitleaks"
+       && [ "$(grep " ${GL_ASSET}\$" "$TMP/sums" | awk '{print $1}')" = "$( (sha256sum "$TMP/gl.tar.gz" 2>/dev/null || shasum -a 256 "$TMP/gl.tar.gz") | awk '{print $1}')" ]; then
+      tar -xzf "$TMP/gl.tar.gz" -C "$TMP" gitleaks && mv "$TMP/gitleaks" "$HOME/.local/bin/gitleaks" && chmod +x "$HOME/.local/bin/gitleaks"
     else
       echo "[warn] gitleaks download/checksum failed — install manually from https://github.com/gitleaks/gitleaks/releases"
     fi
     rm -rf "$TMP"
   else
-    echo "[warn] no prebuilt gitleaks asset for $ARCH — install manually from https://github.com/gitleaks/gitleaks/releases"
+    echo "[warn] no prebuilt gitleaks asset for $(uname -s)-$(uname -m) — install manually from https://github.com/gitleaks/gitleaks/releases"
   fi
 fi
 
 # ── opengrep (semantic lint / self-weakening rules) ───────────────────────────
 if ! command -v opengrep >/dev/null 2>&1; then
   echo "→ Installing opengrep …"
-  # renovate: datasource=github-releases depName=opengrep/opengrep extractVersion=^v(?<version>.*)$
+  # manual-pin (update SHA256 below together with OPENGREP_VERSION)
   OPENGREP_VERSION="1.26.0"
-  ARCH=$(uname -m)
-  case "$ARCH" in
-    arm64|aarch64) OG_ASSET="opengrep_manylinux_aarch64"; OG_SHA="3042a3b1aa98fa93407b9d66a45ab1f179b5b367e76965f56afdbd2c038fb1fa" ;;
-    x86_64)        OG_ASSET="opengrep_manylinux_x86";     OG_SHA="40c21299eeddabf743b856daa843d24f9d4a027130671cd45b3b21776fd9ab26" ;;
-    *)             OG_ASSET=""; OG_SHA="" ;;
+  case "$(uname -s)-$(uname -m)" in
+    Linux-aarch64|Linux-arm64) OG_ASSET="opengrep_manylinux_aarch64"; OG_SHA="3042a3b1aa98fa93407b9d66a45ab1f179b5b367e76965f56afdbd2c038fb1fa" ;;
+    Linux-x86_64)              OG_ASSET="opengrep_manylinux_x86";     OG_SHA="40c21299eeddabf743b856daa843d24f9d4a027130671cd45b3b21776fd9ab26" ;;
+    Darwin-arm64)              OG_ASSET="opengrep_osx_arm64";         OG_SHA="513ff8491f7254c9a672cf8421136a537eb53b2a8af748568bd697acdc59eefe" ;;
+    Darwin-x86_64)             OG_ASSET="opengrep_osx_x86";           OG_SHA="36c00a2b6eeb45796275e69cb8f74ef27c42724a1b3c98f6c8d861bad7a8529d" ;;
+    *)                         OG_ASSET="";                           OG_SHA="" ;;
   esac
   if [ -n "$OG_ASSET" ]; then
     OG_TMP=$(mktemp -d)
     if curl --proto '=https' --tlsv1.2 -fsSL \
          "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/${OG_ASSET}" \
          -o "$OG_TMP/opengrep" \
-       && [ "$(sha256sum "$OG_TMP/opengrep" | awk '{print $1}')" = "$OG_SHA" ]; then
+       && [ "$( (sha256sum "$OG_TMP/opengrep" 2>/dev/null || shasum -a 256 "$OG_TMP/opengrep") | awk '{print $1}')" = "$OG_SHA" ]; then
       chmod +x "$OG_TMP/opengrep" && mv "$OG_TMP/opengrep" "$HOME/.local/bin/opengrep"
     else
       echo "[warn] opengrep download/checksum failed — install manually from https://github.com/opengrep/opengrep/releases"
     fi
     rm -rf "$OG_TMP"
   else
-    echo "[warn] no prebuilt opengrep asset for $ARCH — install manually from https://github.com/opengrep/opengrep/releases"
+    echo "[warn] no prebuilt opengrep asset for $(uname -s)-$(uname -m) — install manually from https://github.com/opengrep/opengrep/releases"
   fi
 fi
 
@@ -171,15 +178,19 @@ if ! command -v lychee >/dev/null 2>&1; then
   echo "→ Installing lychee …"
   # renovate: datasource=github-releases depName=lycheeverse/lychee extractVersion=^lychee-v(?<version>.*)$
   LYCHEE_VERSION="0.24.2"
-  ARCH=$(uname -m)
-  case "$ARCH" in arm64|aarch64) LA="aarch64" ;; x86_64) LA="x86_64" ;; *) LA="" ;; esac
-  if [ -n "$LA" ]; then
+  case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64)              LY_ASSET="lychee-x86_64-unknown-linux-gnu.tar.gz" ;;
+    Linux-aarch64|Linux-arm64) LY_ASSET="lychee-aarch64-unknown-linux-gnu.tar.gz" ;;
+    Darwin-arm64)              LY_ASSET="lychee-aarch64-apple-darwin.tar.gz" ;;
+    Darwin-x86_64)             LY_ASSET="lychee-x86_64-apple-darwin.tar.gz" ;;
+    *)                         LY_ASSET="" ;;
+  esac
+  if [ -n "$LY_ASSET" ]; then
     TMP=$(mktemp -d)
-    LY_ASSET="lychee-${LA}-unknown-linux-gnu.tar.gz"
     LY_BASE="https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}"
     if curl --proto '=https' --tlsv1.2 -fsSL "$LY_BASE/$LY_ASSET" -o "$TMP/lychee.tar.gz" \
        && curl --proto '=https' --tlsv1.2 -fsSL "$LY_BASE/$LY_ASSET.sha256" -o "$TMP/lychee.sha256" \
-       && [ "$(awk '{print $1}' "$TMP/lychee.sha256")" = "$(sha256sum "$TMP/lychee.tar.gz" | awk '{print $1}')" ]; then
+       && [ "$(awk '{print $1}' "$TMP/lychee.sha256")" = "$( (sha256sum "$TMP/lychee.tar.gz" 2>/dev/null || shasum -a 256 "$TMP/lychee.tar.gz") | awk '{print $1}')" ]; then
       tar -xzf "$TMP/lychee.tar.gz" -C "$TMP" \
         && mv "$(find "$TMP" -type f -name lychee | head -1)" "$HOME/.local/bin/lychee" \
         && chmod +x "$HOME/.local/bin/lychee"
@@ -188,7 +199,7 @@ if ! command -v lychee >/dev/null 2>&1; then
     fi
     rm -rf "$TMP"
   else
-    echo "[warn] no prebuilt lychee asset for $ARCH — install manually from https://github.com/lycheeverse/lychee/releases"
+    echo "[warn] no prebuilt lychee asset for $(uname -s)-$(uname -m) — install manually from https://github.com/lycheeverse/lychee/releases"
   fi
 fi
 
@@ -229,7 +240,7 @@ if ! command -v abtop >/dev/null 2>&1; then
     AB_BASE="https://github.com/graykode/abtop/releases/download/v${ABTOP_VERSION}"
     if curl --proto '=https' --tlsv1.2 -fsSL "$AB_BASE/$AB_ASSET" -o "$AB_TMP/abtop.tar.xz" \
        && curl --proto '=https' --tlsv1.2 -fsSL "$AB_BASE/$AB_ASSET.sha256" -o "$AB_TMP/abtop.sha256" \
-       && [ "$(awk '{print $1}' "$AB_TMP/abtop.sha256")" = "$(sha256sum "$AB_TMP/abtop.tar.xz" | awk '{print $1}')" ]; then
+       && [ "$(awk '{print $1}' "$AB_TMP/abtop.sha256")" = "$( (sha256sum "$AB_TMP/abtop.tar.xz" 2>/dev/null || shasum -a 256 "$AB_TMP/abtop.tar.xz") | awk '{print $1}')" ]; then
       tar -xJf "$AB_TMP/abtop.tar.xz" -C "$AB_TMP" \
         && find "$AB_TMP" -type f -name abtop -exec mv {} "$HOME/.local/bin/abtop" \; \
         && chmod +x "$HOME/.local/bin/abtop"
@@ -237,39 +248,6 @@ if ! command -v abtop >/dev/null 2>&1; then
       echo "[warn] abtop download/checksum failed — install manually from https://github.com/graykode/abtop/releases"
     fi
     rm -rf "$AB_TMP"
-  fi
-fi
-
-# ── AI Engineer Coach (VS Code dashboard — anti-patterns, practice score) ─────
-# https://github.com/microsoft/ai-engineering-coach (MIT). Opt-in (install_ai_coach in
-# copier.yml, default false) and off by default for two reasons: it publishes no release,
-# so this is a git clone + `npm ci` + build of upstream source (a supply-chain surface a
-# template shouldn't run unattended in strangers' containers), and its harness docs cover
-# GitHub Copilot — Claude Code session-log support is unconfirmed. When enabled, the clone
-# is pinned to a specific commit. Chassis's own repo has no .copier-answers.yml, so the
-# grep is false here and the block stays off for chassis too.
-AEC_COMMIT="81d8eb2d76ef7f538f9c23ef0d950c1985e3270e"
-if grep -q '^install_ai_coach: true' .copier-answers.yml 2>/dev/null \
-   && command -v code >/dev/null 2>&1 \
-   && ! code --list-extensions 2>/dev/null | grep -qi "ai-engineer-coach"; then
-  echo "→ Building AI Engineer Coach @ ${AEC_COMMIT:0:12} (clone + npm ci + package — this takes a minute) …"
-  AEC_DIR="$HOME/.local/share/ai-engineering-coach"
-  if [ ! -d "$AEC_DIR" ]; then
-    git clone --filter=blob:none https://github.com/microsoft/ai-engineering-coach.git "$AEC_DIR" 2>/dev/null \
-      && git -C "$AEC_DIR" checkout "$AEC_COMMIT" 2>/dev/null
-  fi
-  if [ -d "$AEC_DIR" ]; then
-    (
-      cd "$AEC_DIR"
-      npm ci --silent && npm run package --silent
-      VSIX=$(find . -maxdepth 1 -name "*.vsix" | head -n1)
-      if [ -n "$VSIX" ]; then
-        code --install-extension "$VSIX"
-        echo "✓ AI Engineer Coach installed — open via Cmd/Ctrl+Shift+P → 'AI Engineer Coach: Open Dashboard'"
-      else
-        echo "[warn] AI Engineer Coach build produced no .vsix — install manually, see https://github.com/microsoft/ai-engineering-coach"
-      fi
-    ) || echo "[warn] AI Engineer Coach build failed — install manually, see https://github.com/microsoft/ai-engineering-coach"
   fi
 fi
 
@@ -313,7 +291,7 @@ if ! command -v ctx >/dev/null 2>&1; then
     if curl --proto '=https' --tlsv1.2 -fsSL "$CTX_BASE/$CTX_ASSET" -o "$CTX_TMP/ctx" \
        && curl --proto '=https' --tlsv1.2 -fsSL "$CTX_BASE/SHA256SUMS" -o "$CTX_TMP/SHA256SUMS"; then
       CTX_WANT=$(grep " ${CTX_ASSET}\$" "$CTX_TMP/SHA256SUMS" | awk '{print $1}')
-      CTX_GOT=$(sha256sum "$CTX_TMP/ctx" | awk '{print $1}')
+      CTX_GOT=$( (sha256sum "$CTX_TMP/ctx" 2>/dev/null || shasum -a 256 "$CTX_TMP/ctx") | awk '{print $1}')
       [ -n "$CTX_WANT" ] && [ "$CTX_WANT" = "$CTX_GOT" ] && CTX_OK=1
     fi
     if [ -n "$CTX_OK" ]; then
@@ -335,7 +313,7 @@ fi
 # personal context there (preferences, budgets, decisions about the operator's own work);
 # linking it to the git-tracked .agents/memory/ would commit it, and in a public project
 # publish it. .agents/memory/ is for project lessons an agent writes on purpose.
-# See AGENTS.md "Agent-memory convention".
+# See AGENTS.md "Workflow & memory".
 #
 # Earlier versions of this template did link it. Remove that link (the symlink only, never the
 # directory behind it) so a project stamped before this change stops committing private notes.

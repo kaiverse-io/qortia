@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import ast
 import copy
+import importlib.util
 import os
 import re
 import shutil
@@ -43,11 +44,24 @@ class Mutant:
     mutated_source: str
 
 
+class PytestExecutionError(RuntimeError):
+    """Raised when pytest fails to collect/execute rather than failing an assertion."""
+
+
 def _resolve_bin(name: str) -> str:
     path = shutil.which(name)
     if not path:
         raise RuntimeError(f"required executable not found on PATH: {name}")
     return path
+
+
+def _select_python(root: Path) -> str:
+    if importlib.util.find_spec("pytest") is not None:
+        return sys.executable
+    vpy = root / ".venv" / "bin" / "python"
+    if vpy.is_file():
+        return str(vpy)
+    return sys.executable
 
 
 def _load_min_score(root: Path) -> float:
@@ -84,11 +98,27 @@ def changed_lines_by_file(root: Path, base_ref: str) -> dict[str, set[int]]:
     return changed
 
 
+def _annotation_node_ids(tree: ast.AST) -> set[int]:
+    ids: set[int] = set()
+    for node in ast.walk(tree):
+        anns: list[ast.AST] = []
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.returns is not None:
+            anns.append(node.returns)
+        elif isinstance(node, (ast.arg, ast.AnnAssign)) and node.annotation is not None:
+            anns.append(node.annotation)
+        for ann in anns:
+            ids.update(id(sub) for sub in ast.walk(ann))
+    return ids
+
+
 def generate_mutants(rel_path: str, source: str, lines: set[int], *, cap: int) -> list[Mutant]:
     tree = ast.parse(source, filename=rel_path)
+    ann_ids = _annotation_node_ids(tree)
     nodes = list(ast.walk(tree))
     mutants: list[Mutant] = []
     for idx, node in enumerate(nodes):
+        if id(node) in ann_ids:
+            continue
         lineno = getattr(node, "lineno", -1)
         if lineno not in lines:
             continue
@@ -139,7 +169,39 @@ def _mutate_at_index(tree: ast.Module, target_idx: int) -> tuple[str, ast.Module
     return None
 
 
-def _run_mutant(root: Path, mutant: Mutant, *, timeout_s: float) -> bool:
+def _run_baseline_pytest(root: Path, py_exe: str, *, timeout_s: float) -> str | None:
+    tests_dir = root / "tests"
+    if not tests_dir.is_dir():
+        return "tests/ directory is missing"
+    try:
+        res = subprocess.run(  # noqa: S603 -- argv list, shell=False
+            [py_exe, "-m", "pytest", "-x", "-q", "--no-cov", str(tests_dir)],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=timeout_s * 2,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return f"baseline pytest timed out after {timeout_s * 2:.1f}s"
+    if res.returncode == 0:
+        return None
+    detail = (res.stderr.strip() or res.stdout.strip()).splitlines()
+    tail = detail[-1] if detail else f"exit code {res.returncode}"
+    return f"baseline pytest failed with exit code {res.returncode}: {tail}"
+
+
+def _check_pytest_rc(rc: int, stderr: str) -> bool:
+    if rc == 0:
+        return False
+    if rc == 1 and "No module named pytest" not in stderr:
+        return True
+    raise PytestExecutionError(
+        f"pytest aborted with exit code {rc}" + (f": {stderr.strip()}" if stderr.strip() else "")
+    )
+
+
+def _run_mutant(root: Path, mutant: Mutant, *, py_exe: str, timeout_s: float) -> bool:
     with tempfile.TemporaryDirectory(prefix="mutate_diff_") as td:
         shadow_src = Path(td) / "src"
         shutil.copytree(root / "src", shadow_src)
@@ -153,7 +215,7 @@ def _run_mutant(root: Path, mutant: Mutant, *, timeout_s: float) -> bool:
         )
         stem = Path(mutant.rel_path).stem
         direct_test = root / "tests" / f"test_{stem}.py"
-        pytest_cmd = [sys.executable, "-m", "pytest", "-x", "-q", "--no-cov"]
+        pytest_cmd = [py_exe, "-m", "pytest", "-x", "-q", "--no-cov"]
         if direct_test.is_file():
             try:
                 fast = subprocess.run(  # noqa: S603 -- argv list, shell=False
@@ -161,12 +223,13 @@ def _run_mutant(root: Path, mutant: Mutant, *, timeout_s: float) -> bool:
                     cwd=root,
                     env=env,
                     capture_output=True,
+                    text=True,
                     timeout=timeout_s,
                     check=False,
                 )
             except subprocess.TimeoutExpired:
                 return True
-            if fast.returncode != 0:
+            if _check_pytest_rc(fast.returncode, fast.stderr):
                 return True
 
         try:
@@ -175,12 +238,13 @@ def _run_mutant(root: Path, mutant: Mutant, *, timeout_s: float) -> bool:
                 cwd=root,
                 env=env,
                 capture_output=True,
+                text=True,
                 timeout=timeout_s,
                 check=False,
             )
         except subprocess.TimeoutExpired:
             return True
-        return full.returncode != 0
+        return _check_pytest_rc(full.returncode, full.stderr)
 
 
 def evaluate_diff(
@@ -207,13 +271,36 @@ def evaluate_diff(
     if not mutants:
         return 0, {"total": 0, "killed": 0, "survived": [], "score": 1.0, "threshold": threshold}
 
+    py_exe = _select_python(root)
+    if base_err := _run_baseline_pytest(root, py_exe, timeout_s=timeout_s):
+        print(f"::error::mutate_diff cannot score mutants — {base_err}", file=sys.stderr)
+        return 2, {
+            "total": len(mutants),
+            "killed": 0,
+            "survived": [],
+            "score": 0.0,
+            "threshold": threshold,
+            "error": base_err,
+        }
+
     killed = 0
     survived: list[str] = []
-    for mut in mutants:
-        if _run_mutant(root, mut, timeout_s=timeout_s):
-            killed += 1
-        else:
-            survived.append(f"{mut.rel_path}:{mut.lineno} ({mut.description})")
+    try:
+        for mut in mutants:
+            if _run_mutant(root, mut, py_exe=py_exe, timeout_s=timeout_s):
+                killed += 1
+            else:
+                survived.append(f"{mut.rel_path}:{mut.lineno} ({mut.description})")
+    except PytestExecutionError as exc:
+        print(f"::error::mutate_diff aborted — {exc}", file=sys.stderr)
+        return 2, {
+            "total": len(mutants),
+            "killed": 0,
+            "survived": [],
+            "score": 0.0,
+            "threshold": threshold,
+            "error": str(exc),
+        }
     score = killed / len(mutants)
     rc = 0 if score >= threshold else 1
     return rc, {

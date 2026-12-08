@@ -1,4 +1,4 @@
-_commit: v0.27.0
+_commit: v0.28.0
 _src_path: https://github.com/kaiverse-io/chassis.git
 author_email: ''
 author_name: kaiverse.io
@@ -14,10 +14,7 @@ has_runtime_agent: false
 include_docs_drafter: false
 include_iac: false
 include_likec4: false
-include_security_audit: false
 include_ts: false
-include_ub_mode: false
-install_ai_coach: false
 license: Apache-2.0
 project_name: Qortia
 python_package_name: qortia

@@ -34,11 +34,11 @@
     "ghcr.io/devcontainers/features/docker-outside-of-docker:1": { "moby": false, "dockerDashComposeVersion": "none" }
   },
 
-  // Generate the shadow settings.json (mounted below) as `{}` before the container starts,
-  // if absent. It's gitignored, not tracked — Claude Code writes live per-developer prefs
-  // into it. Runs on the host, so the bind source is always a real file, never a
-  // Docker-created directory on a fresh clone. See docs/explanation/devcontainer-persistence.md.
-  "initializeCommand": "test -f .devcontainer/claude-user-settings.json || echo '{}' > .devcontainer/claude-user-settings.json",
+  // Generate the shadow settings.json and host ~/.claude.json (mounted below) as `{}` before
+  // the container starts, if absent. Runs on the host, so both bind sources are always real
+  // files, never Docker-created root-owned directories on a fresh clone/host. See
+  // https://github.com/kaiverse-io/chassis/blob/main/docs/explanation/devcontainer-persistence.md.
+  "initializeCommand": "([ -f .devcontainer/claude-user-settings.json ] || printf '{}\\n' > .devcontainer/claude-user-settings.json) && ([ -f \"$HOME/.claude.json\" ] || printf '{}\\n' > \"$HOME/.claude.json\")",
   "postCreateCommand": "bash .devcontainer/post-create.sh",
   "forwardPorts": [8080],
 
@@ -53,7 +53,7 @@
   // "low-risk" actions and prompts for the rest — the closest coarse analog to this
   // project's Claude Code posture; goose's own default, "auto", means zero approval
   // at all. This is a session-wide posture, not a per-command allow/deny list — see
-  // AGENTS.md's "Harness-specific configuration".
+  // docs/explanation/harness-and-cockpit.md.
   "containerEnv": {
     "GOOSE_MODE": "smart_approve"
   },
@@ -78,8 +78,8 @@
     "source=${localWorkspaceFolder}/.devcontainer/claude-user-settings.json,target=/home/vscode/.claude/settings.json,type=bind,consistency=cached",
     // Claude Code account/session state — a sibling FILE, not inside ~/.claude/ above
     // (oauth account, mcpServers, recent-projects/trust list, onboarding flags).
-    // Writable: Claude Code updates it continuously. Requires the file to already
-    // exist on host (run Claude Code there at least once first).
+    // Writable: Claude Code updates it continuously. Seeded as `{}` by initializeCommand
+    // above if absent on host.
     "source=${localEnv:HOME}/.claude.json,target=/home/vscode/.claude.json,type=bind,consistency=cached",
     // Git identity — read-only
     "source=${localEnv:HOME}/.gitconfig,target=/home/vscode/.gitconfig,type=bind,consistency=cached,readonly",

@@ -3,6 +3,9 @@
   "extends": ["github>kaiverse-io/.github:renovate-preset"],
   "labels": ["dependencies"],
   "minimumReleaseAge": "7 days",
+  "pre-commit": {
+    "enabled": true
+  },
   "packageRules": [
     {
       "description": "SHA-pin GitHub Actions (OpenSSF Scorecard Pinned-Dependencies) and keep the digest current",
@@ -13,6 +16,19 @@
       "description": "First-party kaiverse-io packages and container images are trusted immediately without cooldown",
       "matchPackageNames": ["/^kaiverse-io\\//", "/^ghcr\\.io\\/kaiverse-io\\//"],
       "minimumReleaseAge": "0 days"
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "Version pins in shell scripts and GitHub Actions workflows marked by `# renovate: datasource=... depName=...` on the line above `SOMETHING_VERSION=\"x.y.z\"` or `SOMETHING_VERSION: \"x.y.z\"`.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.devcontainer/post-create\\.sh$/",
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\n\\s*\\w+_VERSION(?::\\s*|=)\"(?<currentValue>[^\"]+)\""
+      ]
     }
   ]
 }
