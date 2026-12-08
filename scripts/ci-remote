@@ -31,6 +31,7 @@ done
 
 command -v gh >/dev/null 2>&1 || { echo "gh CLI required (brew install gh)" >&2; exit 1; }
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "Not inside a git repository." >&2; exit 1; }
+cd "$(git rev-parse --show-toplevel)"
 
 branch="$(git rev-parse --abbrev-ref HEAD)"
 sha="$(git rev-parse HEAD)"
@@ -96,9 +97,9 @@ fi
 echo "→ Waiting for GitHub Actions run (${expected_event}) on commit ${sha:0:8} …"
 run_id=""
 for _ in $(seq 1 30); do
-  run_id="$(gh run list --branch "$branch" --event "$expected_event" --limit 10 \
-    --json databaseId,headSha,workflowName,status,createdAt \
-    --jq "[ .[] | select(.headSha == \"${sha}\") ] | (map(select(.workflowName == \"CI\" or .workflowName == \"ci\")) | .[0].databaseId) // (.[0].databaseId) // \"\"" 2>/dev/null || true)"
+  run_id="$(gh run list --workflow "$ci_file" --branch "$branch" --event "$expected_event" --limit 10 \
+    --json databaseId,headSha \
+    --jq "[ .[] | select(.headSha == \"${sha}\") ] | .[0].databaseId // \"\"" 2>/dev/null || true)"
   if [ -n "$run_id" ]; then
     break
   fi

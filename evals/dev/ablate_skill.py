@@ -4,18 +4,6 @@
 Reads recorded trials from ``evals/dev/golden/*.json`` and compares each skill's with-skill arm
 against its baseline arm. With ``--gate`` it exits 1 when lift is negative, any case regresses,
 or the with-skill arm exceeds its declared budget. Fixtures named ``*.example.json`` are ignored.
-
-Fixture (one per skill)::
-
-    {"skill": "dev-coach", "k": 3,
-     "budget": {"max_tokens_per_pass": 40000, "max_cost_usd_per_pass": 0.5},   # optional
-     "cases": [{"id": "case-001",
-                "baseline":   {"trials": [true, false, true], "tokens": [9000, 9100, 8800]},
-                "with_skill": {"trials": [true, true, true],  "tokens": [9500, 9400, 9600],
-                               "cost_usd": [0.1, 0.1, 0.1]}}]}
-
-``tokens`` and ``cost_usd`` are optional per-trial lists. The v1 single-trial form
-(``baseline_pass`` / ``with_skill_pass`` booleans) is still read.
 """
 
 from __future__ import annotations
@@ -23,8 +11,13 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import math
 import pathlib
 import sys
+from typing import Any
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+_VALID_BUDGET_KEYS = frozenset({"max_tokens_per_pass", "max_cost_usd_per_pass"})
 
 _spec = importlib.util.spec_from_file_location(
     "evals_metrics", pathlib.Path(__file__).resolve().parents[1] / "metrics.py"
@@ -35,16 +28,56 @@ metrics = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(metrics)
 
 
-def _arm(case: dict, name: str, legacy: str) -> dict:
+def _resolve_workspace_root(golden_dir: pathlib.Path) -> pathlib.Path:
+    resolved = golden_dir.resolve()
+    if len(resolved.parts) >= 3 and resolved.parts[-3:] == ("evals", "dev", "golden"):
+        return resolved.parents[2]
+    for cand in (resolved, *resolved.parents):
+        if (cand / ".agents" / "skills").is_dir() or (cand / "evals" / "golden").is_dir():
+            return cand
+        if (cand / "pyproject.toml").is_file():
+            return cand
+    cwd = pathlib.Path.cwd().resolve()
+    if (cwd / ".agents" / "skills").is_dir() or (cwd / "evals" / "golden").is_dir():
+        return cwd
+    return REPO_ROOT
+
+
+def _validate_budget(raw_budget: Any, label: str) -> dict[str, float]:
+    if raw_budget is None:
+        return {}
+    if not isinstance(raw_budget, dict):
+        raise ValueError(f"{label}: 'budget' must be an object")
+    unknown = sorted(set(raw_budget) - _VALID_BUDGET_KEYS)
+    if unknown:
+        raise ValueError(f"{label}: unknown budget key(s) {unknown}")
+    cleaned: dict[str, float] = {}
+    for key, val in raw_budget.items():
+        if (
+            isinstance(val, bool)
+            or not isinstance(val, int | float)
+            or not math.isfinite(val)
+            or val < 0
+        ):
+            raise ValueError(f"{label}: budget.{key} must be a finite non-negative number")
+        cleaned[key] = float(val)
+    return cleaned
+
+
+def _arm(case: dict[str, Any], name: str, legacy: str) -> dict[str, Any]:
     arm = case.get(name)
     if arm is None:
         if not isinstance(case.get(legacy), bool):
             raise ValueError(f"case {case.get('id')}: needs '{name}' or boolean '{legacy}'")
         return {"trials": [case[legacy]]}
+    if not isinstance(arm, dict):
+        raise ValueError(f"case {case.get('id')}: '{name}' must be an object")
     return arm
 
 
-def _summarise(arms: list[dict], k: int, label: str, need: tuple[str, ...] = ()) -> dict:
+def _summarise(
+    arms: list[dict[str, Any]], k: int, label: str, need: tuple[str, ...] = ()
+) -> dict[str, Any]:
     rates, at_k, hat_k, passes, tokens, cost = [], [], [], 0, 0.0, 0.0
     have_tokens = have_cost = True
     for i, raw in enumerate(arms):
@@ -68,7 +101,6 @@ def _summarise(arms: list[dict], k: int, label: str, need: tuple[str, ...] = ())
         "pass_rate": round(sum(rates) / count, 3),
         f"pass@{k}": round(sum(at_k) / count, 3),
         f"pass^{k}": round(sum(hat_k) / count, 3),
-        # Measured only when every case recorded it; 0.0 spend is a value, not "missing".
         "tokens_per_pass": metrics.per_passing(tokens, passes) if have_tokens else None,
         "cost_usd_per_pass": metrics.per_passing(cost, passes) if have_cost else None,
         "_rates": rates,
@@ -76,15 +108,21 @@ def _summarise(arms: list[dict], k: int, label: str, need: tuple[str, ...] = ())
 
 
 def evaluate_fixture(
-    path: pathlib.Path, *, allow_stale: bool = False, require_provenance: bool = False
-) -> dict:
+    path: pathlib.Path,
+    *,
+    allow_stale: bool = False,
+    require_provenance: bool = False,
+    workspace_root: pathlib.Path | None = None,
+) -> dict[str, Any]:
     data = json.loads(path.read_text(encoding="utf-8"))
     cases = data.get("cases", [])
-    if not cases:
+    if not isinstance(cases, list) or not cases:
         raise ValueError(f"{path.name}: no cases")
-    skill_name = data.get("skill", path.stem)
-    k = int(data.get("k", 1))
-    budget = data.get("budget", {})
+    skill_name = str(data.get("skill", path.stem))
+    k = metrics.require_strict_int(data.get("k", 1), f"{path.name}: 'k'")
+    if k < 1:
+        raise ValueError(f"{path.name}: 'k' must be >= 1")
+    budget = _validate_budget(data.get("budget"), path.name)
     need = tuple(
         s
         for s, key in (("tokens", "max_tokens_per_pass"), ("cost_usd", "max_cost_usd_per_pass"))
@@ -96,7 +134,9 @@ def evaluate_fixture(
     )
     base_rates, skill_rates = base.pop("_rates"), skill.pop("_rates")
     regressions = [
-        case.get("id", str(i)) for i, case in enumerate(cases) if skill_rates[i] < base_rates[i]
+        str(case.get("id", str(i)))
+        for i, case in enumerate(cases)
+        if skill_rates[i] < base_rates[i]
     ]
     lift = round(skill["pass_rate"] - base["pass_rate"], 3)
     base_tok = base["tokens_per_pass"]
@@ -107,7 +147,7 @@ def evaluate_fixture(
         and isinstance(skill_tok, int | float)
         and skill_tok > base_tok
     )
-    problems = []
+    problems: list[str] = []
     if lift < 0:
         problems.append(f"lift {lift} < 0")
     if regressions:
@@ -118,8 +158,9 @@ def evaluate_fixture(
     ):
         if key in budget and (got is None or got > budget[key]):
             problems.append(f"{key} {budget[key]} exceeded (got {got})")
+    root = workspace_root or _resolve_workspace_root(path.parent)
     expected_hashes: dict[str, str] = {}
-    skill_md = pathlib.Path(".agents/skills") / skill_name / "SKILL.md"
+    skill_md = root / ".agents" / "skills" / skill_name / "SKILL.md"
     if skill_md.is_file():
         expected_hashes["skill_sha256"] = metrics.sha256_file(skill_md)
     problems.extend(
@@ -128,6 +169,7 @@ def evaluate_fixture(
             expected_hashes=expected_hashes,
             allow_stale=allow_stale,
             require_provenance=require_provenance,
+            required_hash_keys=("skill_sha256",) if require_provenance else (),
             label=path.name,
         )
     )
@@ -152,9 +194,9 @@ def evaluate_fixture(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument("--gate", action="store_true", help="exit 1 on lift<0/regression/budget")
-    parser.add_argument("--dir", default="evals/dev/golden", type=pathlib.Path)
+    parser.add_argument("--dir", default=REPO_ROOT / "evals" / "dev" / "golden", type=pathlib.Path)
     parser.add_argument(
         "--allow-stale", action="store_true", help="ignore drifted skill_sha256 in provenance"
     )
@@ -162,15 +204,16 @@ def main(argv: list[str] | None = None) -> int:
         "--require-provenance", action="store_true", help="fail when provenance block is absent"
     )
     args = parser.parse_args(argv)
+    workspace_root = _resolve_workspace_root(args.dir)
     fixtures = (
         sorted(p for p in args.dir.glob("*.json") if not p.name.endswith(".example.json"))
         if args.dir.is_dir()
         else []
     )
-    legacy = pathlib.Path("evals/golden")
+    legacy = workspace_root / "evals" / "golden"
     stale = (
         sorted(p.name for p in legacy.glob("*.json") if not p.name.endswith(".example.json"))
-        if legacy.is_dir() and args.dir != legacy
+        if legacy.is_dir() and args.dir.resolve() != legacy.resolve()
         else []
     )
     if stale:
@@ -186,7 +229,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     results = [
         evaluate_fixture(
-            p, allow_stale=args.allow_stale, require_provenance=args.require_provenance
+            p,
+            allow_stale=args.allow_stale,
+            require_provenance=args.require_provenance,
+            workspace_root=workspace_root,
         )
         for p in fixtures
     ]

@@ -96,9 +96,9 @@ Each top-level module or package directly under `src/qortia/` gets a `##`
 section below: what it's for, its public interface, what it depends on, and — if its internal
 flow isn't obvious from the name — a small ASCII diagram of that flow (the Component Diagram
 above shows how components relate; this one shows what happens inside one). `just ci-arch` only checks that the
-section exists (mechanical coverage); it does not verify the content still matches the code. Run
-the `/arch-review` skill (`.agents/skills/arch-review/SKILL.md`) periodically, or after a PR that
-changes a documented component's behavior, to catch drift a coverage check can't.
+section exists (mechanical coverage); it does not verify the content still matches the code. Review
+component contracts periodically, or after a PR that changes a documented component's behavior, to
+catch drift a coverage check can't.
 
 ### app
 
@@ -186,8 +186,8 @@ letting a foreign-key violation surface as a raw 500.
         200 {tenant_id} / {agent_id} / {api_key}
 ```
 
-Public interface: `POST /tenants` (`{name}` → `{tenant_id}`), `POST /agents` (`{tenant_id, name,
-clearance_level, division}` → `{agent_id}`), `POST /keys` (`{tenant_id}` → `{api_key}`) — all
+Public interface: `POST /v1/admin/tenants` (`{name}` → `{tenant_id}`), `POST /v1/admin/agents` (`{tenant_id, name,
+clearance_level, division}` → `{agent_id}`), `POST /v1/admin/keys` (`{tenant_id}` → `{api_key}`) — all
 under the `/v1/admin` prefix, all requiring `Authorization: Bearer <QORTIA_ADMIN_TOKEN>`, none
 requiring `X-Agent-Id` (admin routes are platform-level, not tenant/agent-scoped).
 
@@ -207,7 +207,7 @@ Depends on: `qortia.config` (litellm_url / embedding_model), `httpx`, `asyncpg`,
 ### chat
 
 Single owner of LiteLLM `/chat/completions` calls, the same "one module owns this endpoint shape"
-discipline `embeddings.py` already applies to `/embeddings` (ADR-002) — extracted after three call
+discipline `embeddings.py` already applies to `.../embeddings` (ADR-002) — extracted after three call
 sites (`recall_rerank._llm_rerank`, `entity_graph._update_entity_summary`,
 `reflect._call_litellm_reflect`) turned out to each hand-roll the same request body, response
 parsing (`choices[0].message.content`), and usage-token logging slightly differently, which is
@@ -277,8 +277,7 @@ Recall tuning (`recall_rrf_k`, `recall_search_fetch_multiplier`,
 TOML file) used to be hardcoded module constants in `recall_helpers.py`, read once at import time.
 Moved here — and read from `config.settings` at point of use in `recall_helpers`/`recall.py`, not
 cached — while adding the response char budget `/v1/recall` never had at all: measured unbounded
-at 38,961 chars/call average against a real 276-document corpus for 5.5% precision (agnova's
-`evals/run_scale_eval_qortia.py`). `recall_default_max_chars` (8000) is what a caller gets when it
+at 38,961 chars/call average against a real 276-document corpus for 5.5% precision (`agnova:evals/run_scale_eval_qortia.py`). `recall_default_max_chars` (8000) is what a caller gets when it
 doesn't pass `max_chars` explicitly — the fix applies by default, not only to callers who know to
 opt in; pass a non-positive `max_chars` explicitly to opt out.
 
@@ -301,7 +300,7 @@ pool directly.
 
 ### embeddings
 
-Single owner of LiteLLM `/embeddings` calls for the whole package (ADR-002).
+Single owner of LiteLLM `.../embeddings` calls for the whole package (ADR-002).
 
 ```
 embed_text(text, key, tenant_id?)  ──► LiteLLM /embeddings (+ user/metadata)
@@ -360,9 +359,9 @@ can seed tenants/agents/memories by raw UUID and call the real recall/reflect/re
 knowledge pipelines directly. Every handler 404s unless `config.settings.eval_mode` is true, and
 `qortia.app` only mounts this router at all under that same flag, so it's inert in production.
 
-Public interface: `POST /seed-agent`, `/seed-memory`, `/recall`, `/recall-full`, `/reflect`,
-`/remember-org`, `/knowledge`, `GET /pending-embeddings`. `/seed-memory` returns the entities
-it extracted and `/pending-embeddings` reports how many of an agent's memories are still
+Public interface: `POST .../seed-agent`, `.../seed-memory`, `.../recall`, `.../recall-full`, `.../reflect`,
+`.../remember-org`, `.../knowledge`, `GET .../pending-embeddings`. `.../seed-memory` returns the entities
+it extracted and `.../pending-embeddings` reports how many of an agent's memories are still
 waiting on the embedding worker — both added so `evals/run_ner_eval.py` and
 `evals/run_scale_eval.py` need neither a database connection nor `docker exec` into one.
 

@@ -7,7 +7,7 @@ last_reviewed: 2026-08-02
 # How to configure embeddings (OSS setup)
 
 Qortia stores vectors in Postgres+pgvector and obtains them from any
-LiteLLM-compatible `/embeddings` endpoint. This is the portable OSS shape used
+LiteLLM-compatible `.../embeddings` endpoint. This is the portable OSS shape used
 by most memory layers: **API process + embedding worker + configurable model**.
 
 ## Defaults (shipped)
@@ -55,7 +55,7 @@ See [ADR-003](../decisions/adrs/adr-003-litellm-gateway-tenant-tracing.md).
 
 ## Live smoke test
 
-Requires Docker. Spins up pgvector (ephemeral), an `/embeddings` backend, the
+Requires Docker. Spins up pgvector (ephemeral), an `.../embeddings` backend, the
 API, and `qortia-worker --only embed`, then runs remember → embed → recall:
 
 ```bash
@@ -105,7 +105,7 @@ Startup refuses to boot if `QORTIA_EMBEDDING_DIMENSION` ≠ schema constant.
 | Recall query embed (+ cache) | `qortia.embeddings.embed_query` |
 | Startup / worker validate | `qortia.embeddings.validate_embedding_config` |
 
-Do not `POST /embeddings` from other modules.
+Do not `POST .../embeddings` from other modules.
 
 ## Related
 

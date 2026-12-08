@@ -13,16 +13,36 @@ elif [ ! -d ".agents" ] && [ -d "../.agents" ]; then
   cd .. 2>/dev/null || true
 fi
 
+run_bounded() {
+  local secs="$1"
+  shift
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "$secs" "$@"
+  elif command -v gtimeout >/dev/null 2>&1; then
+    gtimeout "$secs" "$@"
+  else
+    "$@" &
+    local pid=$!
+    ( sleep "$secs" 2>/dev/null && kill "$pid" 2>/dev/null ) &
+    local watcher=$!
+    wait "$pid" 2>/dev/null
+    local rc=$?
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+    return "$rc"
+  fi
+}
+
 report="graphify-out/GRAPH_REPORT.md"
 refreshed=0
 if command -v graphify >/dev/null 2>&1; then
-  graphify update . >/dev/null 2>&1 && refreshed=1
+  run_bounded 5 graphify update . >/dev/null 2>&1 && refreshed=1
 fi
 
 have_ctx=0
 if command -v ctx >/dev/null 2>&1; then
   have_ctx=1
-  ctx setup >/dev/null 2>&1 || true
+  run_bounded 3 ctx setup >/dev/null 2>&1 || true
 fi
 
 lines=""
@@ -52,7 +72,7 @@ fi
 if [ "$ag_mode" = 1 ]; then
   if [ -n "$lines" ]; then
     msg=$(printf 'AI-usage cockpit for this project (detail in docs/explanation/harness-and-cockpit.md):\n%s' "$lines")
-    python3 -c 'import json,sys; print(json.dumps({"injectSteps":[{"systemMessage":{"systemMessage":sys.argv[1]}}]}))' "$msg" 2>/dev/null || echo "{}"
+    PYTHONDONTWRITEBYTECODE=1 python3 -c 'import json,sys; print(json.dumps({"injectSteps":[{"systemMessage":{"systemMessage":sys.argv[1]}}]}))' "$msg" 2>/dev/null || echo "{}"
   else
     echo "{}"
   fi

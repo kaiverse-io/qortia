@@ -72,12 +72,13 @@ def _verify_pytest_node(file_path: Path, qualparts: list[str]) -> bool:
     except SyntaxError:
         return False
     for part in qualparts:
+        clean = part.split("[", 1)[0]
         nxt = next(
             (
                 n
                 for n in getattr(scope, "body", [])
                 if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
-                and n.name == part
+                and n.name == clean
             ),
             None,
         )
@@ -141,13 +142,14 @@ def _resolve_cli_factory(root: Path, cli_module: str, package: str, require_cli:
 def _walk_leaves(
     parser: argparse.ArgumentParser, prefix: tuple[str, ...] = ()
 ) -> list[tuple[str, ...]]:
-    subs = {
-        str(k): v
-        for act in parser._actions
-        if isinstance(act, argparse._SubParsersAction)
-        for k, v in act.choices.items()
-        if isinstance(v, argparse.ArgumentParser)
-    }
+    subs: dict[str, argparse.ArgumentParser] = {}
+    seen: set[int] = set()
+    for act in parser._actions:
+        if isinstance(act, argparse._SubParsersAction):
+            for k, v in act.choices.items():
+                if isinstance(v, argparse.ArgumentParser) and id(v) not in seen:
+                    seen.add(id(v))
+                    subs[str(k)] = v
     if not subs:
         return [prefix] if prefix else []
     return [lf for k in sorted(subs) for lf in _walk_leaves(subs[k], (*prefix, k))]

@@ -195,8 +195,8 @@ async def _embed_query(query: str, tenant_id: UUID, lang: str = "en") -> list[fl
 | `platform/app/qortia/recall.py` | Add `_get_tenant_cache`, cache lookup/write in `_embed_query` |
 | `platform/app/config.py` | Add `embedding_cache_ttl_seconds`, `embedding_cache_max_size` settings |
 | `platform/pyproject.toml` | Add `cachetools>=5.3` dependency |
-| `docs/decisions/adrs/adr-NNN.md` | New ADR documenting cache design decisions |
-| `docs/decisions/adr-log.md` | Add ADR row |
+| `host-repo:docs/decisions/adrs/adr-NNN.md` | New ADR documenting cache design decisions |
+| `host-repo:docs/decisions/adr-log.md` | Add ADR row |
 
 ---
 

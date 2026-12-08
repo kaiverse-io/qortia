@@ -1,13 +1,13 @@
 # Codex execution-policy rules — Starlark, developers.openai.com/codex/agent-configuration/rules.
-# Best-effort mirror of .claude/settings.json.jinja's permissions.deny for --no-verify.
+# Best-effort mirror of .claude/settings.json.jinja's permissions.deny and workflow_guard.py.
 #
 # LIMITATION, stated honestly: Codex's rule matching is a strict, ORDERED PREFIX match
 # on the command's argument list — not a substring-anywhere match like Claude Code's
-# Bash(*--no-verify*) glob. This only catches --no-verify when it is literally the
-# argument immediately after the subcommand (e.g. `git commit --no-verify`). A
-# reordered invocation (`git commit -m "msg" --no-verify`) is NOT caught — Codex's
-# rules engine has no anywhere-in-arguments equivalent. This is a first-line nudge,
-# not a guarantee, and it only applies once this project is trusted (see
+# Bash(*--no-verify*) glob. This only catches flags/subcommands when they match the exact
+# leading token sequence (e.g. `git commit --no-verify` or `gh auth token`). A reordered
+# invocation (`git commit -m "msg" --no-verify`) or arbitrary interpreter read is NOT
+# caught — Codex's rules engine has no anywhere-in-arguments equivalent. This is a
+# first-line nudge, not a guarantee, and it only applies once this project is trusted (see
 # config.toml). The actual floor, exactly as for Claude Code, is CI (bucket A)
 # re-checking the pushed diff regardless of what wrote it — see
 # docs/explanation/design.md, "Harness neutrality" section.
@@ -19,9 +19,21 @@ prefix_rule(
 )
 
 prefix_rule(
+    pattern = ["git", "commit", "-n"],
+    decision = "forbidden",
+    justification = "git commit -n bypasses pre-commit hooks — fix the violation, never skip the gate (AGENTS.md Hard rules & invariants).",
+)
+
+prefix_rule(
     pattern = ["git", "push", "--no-verify"],
     decision = "forbidden",
     justification = "git push --no-verify bypasses the pre-push hook (osv-scanner) — fix the violation, never skip the gate.",
+)
+
+prefix_rule(
+    pattern = ["pre-commit", "uninstall"],
+    decision = "forbidden",
+    justification = "Removing pre-commit hooks disables repository safety checks — fix the failing hook instead.",
 )
 
 # One-way doors (chassis#10, #9): history rewrites and discarded work cannot be undone by a
@@ -73,4 +85,84 @@ prefix_rule(
     pattern = ["git", "clean", "-f"],
     decision = "forbidden",
     justification = "git clean -f deletes untracked files irrecoverably — ask a human first.",
+)
+
+prefix_rule(
+    pattern = ["git", "clean", "-fd"],
+    decision = "forbidden",
+    justification = "git clean -fd deletes untracked files and directories irrecoverably — ask a human first.",
+)
+
+prefix_rule(
+    pattern = ["git", "clean", "--force"],
+    decision = "forbidden",
+    justification = "git clean --force deletes untracked files irrecoverably — ask a human first.",
+)
+
+prefix_rule(
+    pattern = ["gh", "repo", "delete"],
+    decision = "forbidden",
+    justification = "Deleting GitHub repositories is an irreversible human-only operation.",
+)
+
+# Credential-exfiltration sinks: `sandbox_mode = "workspace-write"` permits host reads, so block
+# raw bearer/OAuth/Keychain token-dumping commands at the execution-policy layer.
+prefix_rule(
+    pattern = ["gh", "auth", "token"],
+    decision = "forbidden",
+    justification = "Exfiltrating raw GitHub tokens is forbidden — invoke gh CLI subcommands directly.",
+)
+
+prefix_rule(
+    pattern = ["gh", "auth", "status", "--show-token"],
+    decision = "forbidden",
+    justification = "Exfiltrating raw GitHub tokens is forbidden — invoke gh CLI subcommands directly.",
+)
+
+prefix_rule(
+    pattern = ["gh", "config", "get", "oauth_token"],
+    decision = "forbidden",
+    justification = "Exfiltrating raw GitHub OAuth tokens is forbidden.",
+)
+
+prefix_rule(
+    pattern = ["gcloud", "auth", "print-access-token"],
+    decision = "forbidden",
+    justification = "Printing raw GCP bearer tokens is forbidden — pass flags to gcloud directly.",
+)
+
+prefix_rule(
+    pattern = ["gcloud", "auth", "print-identity-token"],
+    decision = "forbidden",
+    justification = "Printing raw GCP identity tokens is forbidden — pass flags to gcloud directly.",
+)
+
+prefix_rule(
+    pattern = ["gcloud", "auth", "application-default", "print-access-token"],
+    decision = "forbidden",
+    justification = "Printing raw GCP ADC bearer tokens is forbidden.",
+)
+
+prefix_rule(
+    pattern = ["security", "find-generic-password"],
+    decision = "forbidden",
+    justification = "Dumping macOS Keychain secrets is forbidden.",
+)
+
+prefix_rule(
+    pattern = ["security", "find-internet-password"],
+    decision = "forbidden",
+    justification = "Dumping macOS Keychain secrets is forbidden.",
+)
+
+prefix_rule(
+    pattern = ["security", "dump-keychain"],
+    decision = "forbidden",
+    justification = "Dumping macOS Keychain secrets is forbidden.",
+)
+
+prefix_rule(
+    pattern = ["security", "export"],
+    decision = "forbidden",
+    justification = "Exporting macOS Keychain items is forbidden.",
 )

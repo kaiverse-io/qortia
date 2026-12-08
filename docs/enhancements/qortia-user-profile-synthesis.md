@@ -11,11 +11,11 @@ status: post-mvp
 **Scope:** `platform/app/qortia/remember.py`, `platform/app/qortia/recall.py`,
 `platform/app/qortia/models.py`, `the agent runtime/scripts/write_user.py`
 **ADR required:** Yes — new LLM call pattern, new API endpoints, profile schema decision
-**Depends on:** `docs/enhancements/platform-agent-mode.md` (#70) — `user_profiles`
+**Depends on:** `host-repo:docs/enhancements/platform-agent-mode.md` (#70) — `user_profiles`
 table and `user_ref` on memories must exist first
 **GitHub issue:** #71
 **Research source:** Honcho (plastic-labs/honcho) — deriver architecture and
-`get_context` pattern. `docs/strategy/00-product-vision.md` — Vidya/Munim/health
+`get_context` pattern. `host-repo:docs/strategy/00-product-vision.md` — Vidya/Munim/health
 navigator scenarios.
 
 ---
@@ -28,7 +28,7 @@ navigator scenarios.
 1. **GTM trigger** — dedicated-mode (employee-tier) agents become a committed
    product motion: at least one pilot/paying deployment of a 1:1 named-human agent
    (e.g. the tutor / support-rep / health-navigator scenarios in
-   `docs/strategy/00-product-vision.md`). While every agent is assistant/shared-mode,
+   `host-repo:docs/strategy/00-product-vision.md`). While every agent is assistant/shared-mode,
    there is no `user_ref` to synthesise against — the feature has no input.
 2. **Hard prerequisite** — agent-mode (#70) has shipped to production: the
    `user_profiles` table and the `user_ref` column on `hindsight_memories` exist and

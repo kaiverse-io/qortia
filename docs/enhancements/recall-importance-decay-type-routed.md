@@ -39,7 +39,7 @@ are written on every access (via `_record_recall_access`) but never read back in
 the type-routed ranking.
 
 This is inconsistent with the full hybrid pipeline and with the design intent of
-`dynamic_importance` (Q95 in `docs/archive/design-clarity-monolith.md`).
+`dynamic_importance` (Q95 in `host-repo:docs/archive/design-clarity-monolith.md`).
 
 ---
 
@@ -132,4 +132,4 @@ return _sort_by_importance([_to_result(dict(r), "private") for r in rows])
 - `dynamic_importance` definition: `recall.py` lines ~40–50
 - `_rrf_fuse` (applies importance correctly): `recall.py`
 - `_record_recall_access` (writes `recall_count`, `last_recalled_at`): `recall.py`
-- Q95 in `docs/archive/design-clarity-monolith.md` (archived) — dynamic importance design decision
+- Q95 in `host-repo:docs/archive/design-clarity-monolith.md` (archived) — dynamic importance design decision

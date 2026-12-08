@@ -14,45 +14,28 @@ import tokenize
 import tomllib
 from pathlib import Path
 
-ALLOWED_ROOT_MD = frozenset(
-    {
-        "README.md",
-        "AGENTS.md",
-        "CLAUDE.md",
-        "CONSTITUTION.md",
-        "OUTCOMES.md",
-        "ARCHITECTURE.md",
-        "CONTRIBUTING.md",
-        "CHANGELOG.md",
-        "SECURITY.md",
-        "LICENSE.md",
-    }
-)
-ALLOWED_MD_PREFIXES = ("docs/", ".agents/", ".github/", ".opengrep/", "prompts/", "employees/")
+_ROOT_MD_A = ("README.md", "AGENTS.md", "CLAUDE.md", "CONSTITUTION.md", "OUTCOMES.md")
+_ROOT_MD_B = ("ARCHITECTURE.md", "CONTRIBUTING.md", "CHANGELOG.md", "SECURITY.md", "LICENSE.md")
+ALLOWED_ROOT_MD = frozenset((*_ROOT_MD_A, *_ROOT_MD_B))
+ALLOWED_MD_PREFIXES = ("docs/", ".agents/", ".claude/", ".github/", ".opengrep/", "prompts/")
 BASELINE_FILE = ".anti-slop-baseline.txt"
 _ERROR_RE = re.compile(r"^::error file=([^,:]+)(?:,line=\d+)?::([A-Z]+-SLOP-\d+)\b")
 ALLOWED_README_TREES = frozenset({"evals", "tests", "schemas", "specs", "infra"})
 STEERING_MD_GLOBS = ("AGENTS.md", "CONSTITUTION.md")
-SKIP_DIRS = frozenset(
-    {
-        ".git",
-        ".venv",
-        ".terraform",
-        "node_modules",
-        ".cache",
-        "__pycache__",
-        "graphify-out",
-        ".pytest_cache",
-        ".mypy_cache",
-        ".ruff_cache",
-        "build",
-        "dist",
-    }
-)
+_SKIP_A = (".git", ".venv", ".terraform", "node_modules", ".cache", "__pycache__", "graphify-out")
+_SKIP_B = (".pytest_cache", ".mypy_cache", ".ruff_cache", "build", "dist")
+SKIP_DIRS = frozenset((*_SKIP_A, *_SKIP_B))
 MOCK_MODULES = frozenset({"unittest.mock", "mock", "pytest_mock"})
 MOCK_SYMBOLS = frozenset({"Mock", "MagicMock", "AsyncMock", "NonCallableMock", "patch"})
+_FIX_A = ("self", "cls", "mocker", "monkeypatch", "tmp_path", "tmp_path_factory", "tmpdir")
+_FIX_B = ("tmpdir_factory", "capsys", "capsysbinary", "capfd", "capfdbinary", "caplog", "recwarn")
+_FIX_C = ("request", "pytestconfig", "record_property", "record_testsuite_property", "cache")
+_FIX_D = ("record_xml_attribute", "doctest_namespace", "event_loop")
+_BUILTIN_FIXTURES = frozenset((*_FIX_A, *_FIX_B, *_FIX_C, *_FIX_D))
 
 _SUPPRESSION_RE = re.compile(r"^#\s*(?:ruff:\s*)?(noqa|type:\s*ignore)\b(.*)$", re.IGNORECASE)
+_NOQA_CODE_RE = re.compile(r"^:\s*[A-Za-z]+\d+")
+_TYPE_IGNORE_CODE_RE = re.compile(r"^\[\s*[A-Za-z][A-Za-z0-9_,\s-]*\]")
 _UNTRACKED_TODO_RE = re.compile(
     r"^#\s*(?:TODO|FIXME|XXX)\b(?!\((?:#\d+|GH-\d+|ADR-\d+|[A-Z]+-\d+)\):)",
     re.IGNORECASE,
@@ -75,17 +58,9 @@ _AI_BUZZWORDS_RE = re.compile(
     re.IGNORECASE,
 )
 _RESTATED_LABEL_RE = re.compile(r"^\s*[-*]?\s*\*\*([A-Za-z]{4,}):\*\*\s+\1\b", re.IGNORECASE)
-_CODE_TOKEN_EXCLUDE = frozenset(
-    {
-        tokenize.COMMENT,
-        tokenize.NL,
-        tokenize.NEWLINE,
-        tokenize.ENCODING,
-        tokenize.ENDMARKER,
-        tokenize.INDENT,
-        tokenize.DEDENT,
-    }
-)
+_TOK_EX_A = (tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.ENCODING)
+_TOK_EX_B = (tokenize.ENDMARKER, tokenize.INDENT, tokenize.DEDENT)
+_CODE_TOKEN_EXCLUDE = frozenset((*_TOK_EX_A, *_TOK_EX_B))
 
 
 def _load_config(root: Path) -> tuple[str, float, int, tuple[str, ...]]:
@@ -175,36 +150,49 @@ def _check_steering_prose(rel: str, text: str) -> list[str]:
     return errors
 
 
+def _call_verifies(
+    func: ast.expr,
+    helpers: dict[str, ast.FunctionDef | ast.AsyncFunctionDef],
+    visited: set[str],
+) -> bool:
+    if isinstance(func, ast.Attribute):
+        if func.attr in {"raises", "warns", "deprecated_call", "fail"} or func.attr.startswith(
+            "assert"
+        ):
+            return True
+        is_self = isinstance(func.value, ast.Name) and func.value.id in {"self", "cls"}
+        return (
+            is_self
+            and func.attr in helpers
+            and func.attr not in visited
+            and _has_verification(helpers[func.attr], helpers, visited | {func.attr})
+        )
+    if isinstance(func, ast.Name):
+        if func.id in {"run_state_machine_as_test", "fail"} or func.id.startswith("assert"):
+            return True
+        return (
+            func.id in helpers
+            and func.id not in visited
+            and _has_verification(helpers[func.id], helpers, visited | {func.id})
+        )
+    return False
+
+
 def _has_verification(
     fn: ast.FunctionDef | ast.AsyncFunctionDef,
     helpers: dict[str, ast.FunctionDef | ast.AsyncFunctionDef],
     seen: set[str] | None = None,
 ) -> bool:
     visited = seen or set()
-    for dec in fn.decorator_list:
-        dec_src = ast.unparse(dec)
-        if "mark.skip" in dec_src or "mark.xfail" in dec_src:
-            return True
-    for node in ast.walk(fn):
-        if isinstance(node, ast.Assert):
-            return True
-        if isinstance(node, ast.Call):
-            func = node.func
-            if isinstance(func, ast.Attribute) and (
-                func.attr in {"raises", "warns", "deprecated_call", "fail"}
-                or func.attr.startswith("assert")
-            ):
-                return True
-            if isinstance(func, ast.Name):
-                if func.id in {"run_state_machine_as_test", "fail"} or func.id.startswith("assert"):
-                    return True
-                if (
-                    func.id in helpers
-                    and func.id not in visited
-                    and _has_verification(helpers[func.id], helpers, visited | {func.id})
-                ):
-                    return True
-    return False
+    if any(
+        "mark.skip" in ast.unparse(d) or "mark.xfail" in ast.unparse(d) for d in fn.decorator_list
+    ):
+        return True
+    return any(
+        isinstance(n, ast.Assert)
+        or (isinstance(n, ast.Call) and _call_verifies(n.func, helpers, visited))
+        for n in ast.walk(fn)
+    )
 
 
 def _is_tautology(expr: ast.expr) -> bool:
@@ -233,10 +221,13 @@ def _classify_comment_text(rel: str, ln: int, text: str) -> tuple[str | None, bo
         return None, False
     if sup := _SUPPRESSION_RE.match(text):
         kind, tail = sup.group(1).lower(), sup.group(2).strip()
-        has_code = (
-            (tail.startswith(":") and len(tail) > 1) if kind == "noqa" else tail.startswith("[")
-        )
         parts = re.split(r"--|#", tail, maxsplit=1)
+        code_part = parts[0].strip()
+        has_code = bool(
+            _NOQA_CODE_RE.match(code_part)
+            if kind == "noqa"
+            else _TYPE_IGNORE_CODE_RE.match(code_part)
+        )
         has_reason = len(parts) >= 2 and len(parts[1].strip()) >= 4
         test_scoped_type_ignore = rel.startswith("tests/") and kind != "noqa" and has_code
         if not has_code or (not has_reason and not test_scoped_type_ignore):
@@ -265,7 +256,11 @@ def _check_comments(rel: str, src: str, *, max_ratio: float, min_lines: int) -> 
     errors: list[str] = []
     prose_comments = 0
     code_lines: set[int] = set()
-    for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(src).readline))
+    except (tokenize.TokenError, IndentationError) as exc:
+        return [f"::error file={rel}::TOK-SLOP-000 invalid Python token syntax: {exc}"]
+    for tok in tokens:
         if tok.type not in _CODE_TOKEN_EXCLUDE:
             code_lines.add(tok.start[0])
         elif tok.type == tokenize.COMMENT:
@@ -301,9 +296,22 @@ def _check_src_sleep(rel: str, tree: ast.AST, pkg: str) -> list[str]:
     return errors
 
 
+def _docstring_constant_ids(tree: ast.AST) -> set[int]:
+    doc_types = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+    return {
+        id(n.body[0].value)
+        for n in ast.walk(tree)
+        if isinstance(n, doc_types)
+        and n.body
+        and isinstance(n.body[0], ast.Expr)
+        and isinstance(n.body[0].value, ast.Constant)
+    }
+
+
 def _detect_mock_isolation(tree: ast.AST, pkg: str) -> tuple[bool, bool]:
     uses_mock = touches_sut = False
     sut_roots = {pkg, "scripts", "evals"} - {""}
+    doc_ids = _docstring_constant_ids(tree)
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             uses_mock |= any(a.name in MOCK_MODULES for a in node.names)
@@ -312,14 +320,34 @@ def _detect_mock_isolation(tree: ast.AST, pkg: str) -> tuple[bool, bool]:
             mod = node.module or ""
             uses_mock |= mod in MOCK_MODULES or any(a.name in MOCK_SYMBOLS for a in node.names)
             touches_sut |= mod.split(".")[0] in sut_roots or node.level > 0
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(
+            "test_"
+        ):
+            arg_names = {a.arg for a in (*node.args.args, *node.args.kwonlyargs)}
+            uses_mock |= "mocker" in arg_names
+            touches_sut |= bool(arg_names - _BUILTIN_FIXTURES)
+        elif (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "mocker"
+        ):
+            uses_mock |= node.attr in (*MOCK_SYMBOLS, "spy", "stub")
+        elif (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in doc_ids
+        ):
             touches_sut |= any(r in node.value for r in ("scripts/", "evals/", pkg or "__none__"))
     return uses_mock, touches_sut
 
 
 def _check_ast(rel: str, src: str, *, pkg: str) -> list[str]:
     errors: list[str] = []
-    tree = ast.parse(src, filename=rel)
+    try:
+        tree = ast.parse(src, filename=rel)
+    except SyntaxError as exc:
+        ln = exc.lineno or 1
+        return [f"::error file={rel},line={ln}::AST-SLOP-000 invalid Python syntax: {exc.msg}"]
     if rel.startswith("src/") and "/adapters/" not in rel:
         errors.extend(_check_src_sleep(rel, tree, pkg))
     if not (rel.startswith("tests/") and Path(rel).name.startswith("test_")):

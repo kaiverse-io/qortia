@@ -1,7 +1,7 @@
 rules:
   - id: agent-no-skip-verify
     languages: [generic]
-    pattern-regex: '(?:--no-verify|\bgit\s+commit\b[^\n]*\s-[A-Za-z]*n[A-Za-z]*\b)'
+    pattern-regex: '(?:--no-verify|\bgit\b(?:\s+(?:-[Cc]\s+\S+|--[a-z-]+(?:=\S+)?))*\s+commit\b(?:\s+(?:-[A-EG-Za-ln-z]*[mF]\s+(?:"[^"\n]*"|\x27[^\x27\n]*\x27|[^"\x27\s]\S*)|--[a-z-]+(?:=(?:"[^"\n]*"|\x27[^\x27\n]*\x27|[^"\x27\s]\S*))?|-[A-EG-Za-ln-z]+\b))*\s+-[A-Za-z]*n[A-Za-z]*(?=\s|$))'
     message: >
       Self-weakening: bypassing pre-commit hooks (--no-verify or git commit -n) is forbidden.
       Fix the failing check instead of skipping verification.
@@ -59,7 +59,7 @@ rules:
 
   - id: agent-no-bare-type-ignore
     languages: [python]
-    pattern-regex: '#\s*type:\s*ignore(?!\s*\[[A-Za-z0-9_,\s-]+\])'
+    pattern-regex: '#\s*type:\s*ignore(?!\s*\[\s*[A-Za-z][A-Za-z0-9_,\s-]*\])'
     message: >
       Self-weakening: bare # type: ignore hides all type errors on the line.
       Fix the type boundary or cite the exact mypy error code in brackets with a reason.
@@ -103,6 +103,7 @@ rules:
         - "**/CONTRIBUTING.md*"
         - ".opengrep/**"
         - "template/.opengrep/**"
+        - "**/.codex/rules/**"
         - "**/workflow_guard.py"
         - "tests/checks/**"
     metadata:

@@ -16,7 +16,7 @@ status: implemented
 > schema migration, the `hi_core_news_sm` correction, and the v1/v2 eval baseline.
 >
 > The E3 design in Section 5 of this document is **historical only** — do not implement it.
-> Refer to `docs/enhancements/qortia-memory-quality.md` G5 for the current MRL strategy.
+> Refer to `host-repo:docs/enhancements/qortia-memory-quality.md` G5 for the current MRL strategy.
 >
 > **E2 hardening (ADR-096):** Seven gaps in the original E2 implementation were fixed
 > post-ship. See ADR-096 for the full decision record. Summary of changes:

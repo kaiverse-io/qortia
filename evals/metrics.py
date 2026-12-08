@@ -22,7 +22,17 @@ from math import comb, isfinite
 from typing import Any
 
 
+def require_strict_int(value: Any, label: str = "value") -> int:
+    """Return ``value`` when it is a true Python ``int`` (rejecting ``bool`` and ``float``)."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{label} must be an integer, got {value!r}")
+    return value
+
+
 def _check(n: int, c: int, k: int) -> None:
+    require_strict_int(n, "n")
+    require_strict_int(c, "c")
+    require_strict_int(k, "k")
     if not 0 <= c <= n:
         raise ValueError(f"passes c={c} must be within 0..n={n}")
     if not 1 <= k <= n:
@@ -45,6 +55,16 @@ def pass_hat_k(n: int, c: int, k: int) -> float:
 
 def per_passing(total: float, passes: int) -> float | None:
     """Total spend (tokens or dollars) over all trials divided by passing trials, or None."""
+    require_strict_int(passes, "passes")
+    if passes < 0:
+        raise ValueError("passes must be non-negative")
+    if (
+        isinstance(total, bool)
+        or not isinstance(total, int | float)
+        or not isfinite(total)
+        or total < 0
+    ):
+        raise ValueError("total must be a finite non-negative number")
     return None if passes == 0 else total / passes
 
 
@@ -84,18 +104,30 @@ def sha256_file(path: pathlib.Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _stale_hash_problems(
+    provenance: Mapping[str, Any],
+    expected_hashes: Mapping[str, str],
+) -> list[str]:
+    problems: list[str] = []
+    for key, current in expected_hashes.items():
+        recorded = provenance.get(key)
+        if recorded is None:
+            continue
+        if not isinstance(recorded, str) or recorded != current:
+            problems.append(f"stale {key}: recorded {str(recorded)[:12]} != current {current[:12]}")
+    return problems
+
+
 def check_provenance(
     provenance: Any,
     *,
     expected_hashes: Mapping[str, str] | None = None,
     allow_stale: bool = False,
     require_provenance: bool = False,
+    required_hash_keys: tuple[str, ...] = (),
     label: str = "fixture",
 ) -> list[str]:
-    """Validate optional ``provenance`` metadata on an eval fixture (Inspect AI rule + drift).
-
-    Returns problem descriptions; empty means clean (or provenance omitted unless required).
-    """
+    """Validate optional ``provenance`` metadata on an eval fixture (Inspect AI rule + drift)."""
     if provenance is None:
         return ["missing provenance metadata"] if require_provenance else []
     if not isinstance(provenance, Mapping):
@@ -106,13 +138,11 @@ def check_provenance(
     problems: list[str] = []
     if dirty is True:
         problems.append("provenance vcs.dirty is true (uncommitted tree cannot gate)")
+    if require_provenance:
+        for req_key in required_hash_keys:
+            rec_val = provenance.get(req_key)
+            if not isinstance(rec_val, str) or not rec_val.strip():
+                problems.append(f"missing required provenance.{req_key}")
     if not allow_stale and expected_hashes:
-        for key, current in expected_hashes.items():
-            recorded = provenance.get(key)
-            if recorded is None:
-                continue
-            if not isinstance(recorded, str) or recorded != current:
-                problems.append(
-                    f"stale {key}: recorded {str(recorded)[:12]} != current {current[:12]}"
-                )
+        problems.extend(_stale_hash_problems(provenance, expected_hashes))
     return problems

@@ -16,6 +16,7 @@ verify: ci
 preflight:
     @python3 scripts/check_anti_slop.py
     @if [ -f scripts/check_mcp_and_skills.py ]; then python3 scripts/check_mcp_and_skills.py; fi
+    @if [ -f scripts/check_doc_truth.py ]; then python3 scripts/check_doc_truth.py; fi
     @just _ci-file-size
     @just _ci-gate-integrity
     @just _ci-agents-size
@@ -35,6 +36,7 @@ ci-lint:
     @just _lint-imports
     @python3 scripts/check_anti_slop.py
     @if [ -f scripts/check_mcp_and_skills.py ]; then python3 scripts/check_mcp_and_skills.py; fi
+    @if [ -f scripts/check_doc_truth.py ]; then python3 scripts/check_doc_truth.py; fi
     @if [ -f .opengrep/rules/vendor/SHA256SUMS ]; then (cd .opengrep/rules/vendor && (sha256sum -c SHA256SUMS >/dev/null 2>&1 || shasum -a 256 -c SHA256SUMS >/dev/null)); fi
     gitleaks detect --source . --redact --verbose
     opengrep scan --config .opengrep/rules/ . --error --severity ERROR
@@ -67,7 +69,7 @@ clean:
 # Every relative link in Markdown resolves, feature-map paths/proofs match, and formal specs stay synced.
 ci-docs:
     @command -v lychee >/dev/null || { echo "lychee required — run .devcontainer/post-create.sh"; exit 1; }
-    lychee --offline --no-progress --exclude-path .venv --exclude-path .cache --exclude-path node_modules --exclude-path graphify-out '**/*.md'
+    lychee --offline --include-fragments --no-progress --exclude-path .venv --exclude-path .cache --exclude-path node_modules --exclude-path graphify-out '**/*.md'
     @just _ci-feature-map
     @python3 scripts/check_formal_models.py
 
@@ -76,9 +78,9 @@ ci-docs:
 ci-arch:
     #!/usr/bin/env python3
     import os, pathlib, re, sys
-    _vp = pathlib.Path(".venv/bin/python")
-    if _vp.is_file() and os.access(_vp, os.X_OK) and pathlib.Path(sys.executable).resolve() != _vp.resolve():
-        os.execv(str(_vp), [str(_vp), *sys.argv])
+    vpy = pathlib.Path(".venv/bin/python")
+    if vpy.is_file() and pathlib.Path(sys.executable).resolve() != vpy.resolve():
+        os.execv(vpy, [str(vpy), *sys.argv])
 
     pkg_dir = pathlib.Path("src/qortia")
     arch_doc = pathlib.Path("ARCHITECTURE.md")
@@ -197,8 +199,29 @@ _ci-agents-size:
 [private]
 _ci-skills:
     #!/usr/bin/env python3
-    import json, os, pathlib, re, sys
-    max_body, max_name, max_desc = 500, 64, 1024
+    import json, os, pathlib, re, shutil, sys
+    try:
+        import yaml
+    except ImportError:
+        cands = [pathlib.Path(".venv/bin/python")]
+        cb = shutil.which("copier")
+        if cb:
+            cands.append(pathlib.Path(cb).resolve().parent / "python")
+            fl = pathlib.Path(cb).read_text(encoding="utf-8", errors="ignore").splitlines()[:1]
+            if fl and fl[0].startswith("#!"):
+                cands.append(pathlib.Path(fl[0][2:].strip().split()[0]))
+        cur = pathlib.Path(sys.executable).resolve()
+        for c in cands:
+            if c.is_file() and c.resolve() != cur and os.environ.get("_CHASSIS_PY_REEXEC") != str(c):
+                os.environ["_CHASSIS_PY_REEXEC"] = str(c)
+                os.execv(c, [str(c), *sys.argv])
+        uv_bin = shutil.which("uv")
+        if uv_bin and os.environ.get("_CHASSIS_UV_YAML") != "1":
+            os.environ["_CHASSIS_UV_YAML"] = "1"
+            os.execv(uv_bin, [uv_bin, "run", "--no-project", "--with", "pyyaml", "python3", *sys.argv])
+        print("::error::PyYAML is required for _ci-skills — run `uv sync`", file=sys.stderr)
+        sys.exit(1)
+    max_body, max_name, max_desc = 120, 64, 1024
     errors = []
 
     def fail(path, msg):
@@ -227,10 +250,6 @@ _ci-skills:
 
     root = pathlib.Path(".agents/skills")
     entries = [p for p in sorted(root.iterdir()) if p.is_dir() or p.is_symlink()] if root.is_dir() else []
-    try:
-        import yaml
-    except ImportError:
-        yaml = None
     for skill in entries:
         if not skill.exists():
             fail(skill, "dangling symlink")
@@ -321,15 +340,16 @@ _ci-skills:
         if "license" in values and (not isinstance(values["license"], str) or not values["license"].strip()):
             fail(f, "'license' must be a non-empty string")
         meta = values.get("metadata")
-        if "metadata" in values:
-            if not isinstance(meta, dict):
-                fail(f, "metadata must be a mapping of string keys to string values")
-            else:
-                for mk, mv in meta.items():
-                    if not isinstance(mv, str):
-                        fail(f, f"metadata.{mk} must be a string")
-                if "state" in meta and meta["state"] not in {"proposed", "probation", "established", "dormant", "retired"}:
-                    fail(f, f"metadata.state '{meta['state']}' must be one of proposed, probation, established, dormant, retired")
+        if "metadata" not in values:
+            fail(f, "frontmatter requires a 'metadata' mapping (owner, last_reviewed, state)")
+        elif not isinstance(meta, dict) or not meta:
+            fail(f, "metadata must be a non-empty mapping of string keys to string values")
+        else:
+            for mk, mv in meta.items():
+                if not isinstance(mv, str):
+                    fail(f, f"metadata.{mk} must be a string")
+            if "state" in meta and meta["state"] not in {"proposed", "probation", "established", "dormant", "retired"}:
+                fail(f, f"metadata.state '{meta['state']}' must be one of proposed, probation, established, dormant, retired")
         upstream = skill / "UPSTREAM.md"
         if upstream.is_file():
             if not upstream.read_text(errors="replace").strip():
@@ -479,26 +499,43 @@ _ci-commits:
 [private]
 _ci-memory:
     #!/usr/bin/env python3
-    import pathlib, re, sys
+    import os, pathlib, re, shutil, sys
     mem_dir = pathlib.Path(".agents/memory")
     if not mem_dir.is_dir():
         sys.exit(0)
-    index_file = mem_dir / "MEMORY.md"
-    index_txt = index_file.read_text(encoding="utf-8", errors="replace") if index_file.is_file() else ""
-    errors = []
     try:
         import yaml
     except ImportError:
-        yaml = None
+        cands = [pathlib.Path(".venv/bin/python")]
+        cb = shutil.which("copier")
+        if cb:
+            cands.append(pathlib.Path(cb).resolve().parent / "python")
+            fl = pathlib.Path(cb).read_text(encoding="utf-8", errors="ignore").splitlines()[:1]
+            if fl and fl[0].startswith("#!"):
+                cands.append(pathlib.Path(fl[0][2:].strip().split()[0]))
+        cur = pathlib.Path(sys.executable).resolve()
+        for c in cands:
+            if c.is_file() and c.resolve() != cur and os.environ.get("_CHASSIS_PY_REEXEC") != str(c):
+                os.environ["_CHASSIS_PY_REEXEC"] = str(c)
+                os.execv(c, [str(c), *sys.argv])
+        uv_bin = shutil.which("uv")
+        if uv_bin and os.environ.get("_CHASSIS_UV_YAML") != "1":
+            os.environ["_CHASSIS_UV_YAML"] = "1"
+            os.execv(uv_bin, [uv_bin, "run", "--no-project", "--with", "pyyaml", "python3", *sys.argv])
+        print("::error::PyYAML is required for _ci-memory — run `uv sync`", file=sys.stderr)
+        sys.exit(1)
+    index_file = mem_dir / "MEMORY.md"
+    index_txt = index_file.read_text(encoding="utf-8", errors="replace") if index_file.is_file() else ""
+    errors = []
     for md in sorted(mem_dir.glob("*.md")):
         if md.name == "MEMORY.md":
             continue
         if md.name not in index_txt:
             errors.append(f"::error file=.agents/memory/MEMORY.md::{md.name} is not indexed in .agents/memory/MEMORY.md")
         txt = md.read_text(encoding="utf-8", errors="replace")
-        if "originSessionId" in txt or "/" + "Users/" in txt:
+        if "originSessionId" in txt or "/" + "Users/" in txt or "/" + "home/" in txt:
             errors.append(f"::error file={md}::{md} leaks private session ID or local home path")
-        if txt.startswith("---\n") and yaml is not None:
+        if txt.startswith("---\n"):
             end = txt.find("\n---\n", 4)
             if end == -1:
                 errors.append(f"::error file={md}::unclosed YAML frontmatter")
@@ -527,9 +564,13 @@ _ci-rule-enforcers:
     og_txt = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in pathlib.Path(".opengrep/rules").rglob("*.y*ml")) if pathlib.Path(".opengrep/rules").is_dir() else ""
     errors = []
     judgment_rows = 0
+    row_idx = 0
     for line in sec.group(1).splitlines():
         s = line.strip()
-        if not s.startswith("|") or "Rule" in s or set(s.replace("|", "").strip()) <= set("-: "):
+        if not s.startswith("|") or set(s.replace("|", "").strip()) <= set("-: "):
+            continue
+        row_idx += 1
+        if row_idx == 1:
             continue
         cols = [c.strip() for c in s.strip("|").split("|")]
         if len(cols) < 2 or not cols[1]:
@@ -550,7 +591,7 @@ _ci-rule-enforcers:
                     errors.append(f"::error file=AGENTS.md::missing just recipe {rec!r} cited in AGENTS.md")
             elif ref.startswith("opengrep:"):
                 rid = ref.split(":", 1)[1]
-                if f"id: {rid}" not in og_txt:
+                if not re.search(rf"^\s*-\s*id:\s*{re.escape(rid)}\s*$", og_txt, re.MULTILINE):
                     errors.append(f"::error file=AGENTS.md::missing opengrep rule {rid!r} cited in AGENTS.md")
             elif ref.startswith("importlinter:"):
                 cid = ref.split(":", 1)[1]
@@ -560,6 +601,11 @@ _ci-rule-enforcers:
                 sp = ref.split(":", 1)[1]
                 if not pathlib.Path(sp).is_file():
                     errors.append(f"::error file=AGENTS.md::missing script {sp!r} cited in AGENTS.md")
+            else:
+                errors.append(
+                    f"::error file=AGENTS.md::unknown enforcer token {ref!r} "
+                    "(expected just:, opengrep:, importlinter:, or script:)"
+                )
     if judgment_rows > 5:
         errors.append(f"::error file=AGENTS.md::{judgment_rows} [judgment] rows in Rule-to-enforcer map (limit 5 — mechanize rules instead)")
     if errors:
@@ -573,7 +619,10 @@ _ci-feature-map:
 [private]
 _ci-gate-integrity:
     #!/usr/bin/env python3
-    import json, pathlib, re, sys, tomllib
+    import json, os, pathlib, re, sys, tomllib
+    vpy = pathlib.Path(".venv/bin/python")
+    if vpy.is_file() and pathlib.Path(sys.executable).resolve() != vpy.resolve():
+        os.execv(vpy, [str(vpy), *sys.argv])
     justfile = pathlib.Path("justfile").read_text(encoding="utf-8")
     m_ci = re.search(r"^ci:([^\n]*)$", justfile, re.MULTILINE)
     if not m_ci:
@@ -581,16 +630,19 @@ _ci-gate-integrity:
         sys.exit(1)
     wanted = m_ci.group(1).split()
     workflow = pathlib.Path(".github/workflows/ci.yaml").read_text(encoding="utf-8")
-    ran = re.findall(r"^\s*run:\s*just\s+(\S+)\s*$", workflow, re.MULTILINE)
+    ran = re.findall(r"^\s*(?:-\s*)?run:\s*just\s+(\S+)\s*$", workflow, re.MULTILINE)
     if ran != wanted:
         print(f"::error::ci.yaml runs {ran} but `just ci` is {wanted} — keep them identical", file=sys.stderr)
+        sys.exit(1)
+    m_jf = re.search(r"--cov-fail-under=(\d+)", justfile)
+    if not m_jf:
+        print("::error::justfile ci-test is missing --cov-fail-under=<floor>", file=sys.stderr)
         sys.exit(1)
     pyproject_path = pathlib.Path("pyproject.toml")
     if pyproject_path.is_file():
         pdata = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
         py_floor = pdata.get("tool", {}).get("coverage", {}).get("report", {}).get("fail_under")
-        m_jf = re.search(r"--cov-fail-under=(\d+)", justfile)
-        if py_floor is not None and m_jf and int(py_floor) != int(m_jf.group(1)):
+        if py_floor is not None and int(py_floor) != int(m_jf.group(1)):
             print(f"::error::coverage ratchet drift: pyproject.toml fail_under={py_floor} != justfile --cov-fail-under={m_jf.group(1)}", file=sys.stderr)
             sys.exit(1)
         rp_manifest = pathlib.Path(".release-please-manifest.json")
@@ -653,15 +705,15 @@ e2e-embeddings backend="mock":
 # ── On-demand (bucket C) ─────────────────────────────────────────────────────
 
 metrics:
-    @command -v codeburn >/dev/null || (echo "install codeburn first: npm install -g codeburn" && exit 1)
+    @command -v codeburn >/dev/null || (echo "install codeburn first: run .devcontainer/post-create.sh (or scripts/bootstrap-global-harness.sh --with-cockpit / npm install -g codeburn@0.9.15)" && exit 1)
     codeburn
 
 monitor:
-    @command -v abtop >/dev/null || (echo "install abtop first: cargo install abtop" && exit 1)
+    @command -v abtop >/dev/null || (echo "install abtop first: run .devcontainer/post-create.sh (or scripts/bootstrap-global-harness.sh --with-cockpit / https://github.com/graykode/abtop/releases)" && exit 1)
     abtop
 
 eval-gate:
-    python3 evals/dev/ablate_skill.py --gate
+    uv run python evals/dev/ablate_skill.py --gate
 
 coach:
     @echo "Run '/dev-coach' in your agent harness, or see .agents/skills/dev-coach/SKILL.md"

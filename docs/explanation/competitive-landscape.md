@@ -53,7 +53,7 @@ extracted facts, not raw messages. `search()` is genuinely hybrid — vector + P
 Qdrant/Elasticsearch keyword search — fused via a weighted-sum in
 `mem0/utils/scoring.py`, not RRF. No `mem0/graphs` module exists in the OSS repo at all;
 graph memory is retired from OSS and now hosted-platform-only per
-`docs/platform/features/graph-memory.mdx`. What OSS has instead is a lighter inverted
+`mem0:docs/platform/features/graph-memory.mdx`. What OSS has instead is a lighter inverted
 entity index with 1-hop lookup and a capped similarity boost — not a traversable graph.
 Reranking is real (multiple pluggable local/hosted rerankers) but off by default.
 Temporal/`reference_date` params are explicitly rejected in the OSS path with a

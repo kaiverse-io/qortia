@@ -2,7 +2,7 @@
 
 Real memory-quality harnesses for standalone Qortia (not a chassis placeholder).
 
-> The chassis ADLC workflow still mentions `evals/golden/` as a bucket-D slot.
+> The chassis ADLC workflow still mentions evals/golden/ as a bucket-D slot.
 > That gate is separate from the harnesses below — do not confuse the two.
 
 ## Harnesses
@@ -100,8 +100,9 @@ with-skill arm exceeds its budget. See `golden/skill-ablation.example.json`.
   the outcomes. A hand-written pass/fail value proves nothing. Chassis ships no real fixtures
   because they are project-specific.
 - **`lift == 0` passes but is flagged `prune_candidate`:** a skill with no measured benefit costs
-  context on every session. `/dev-coach` reports it with the other pruning signals (chassis's
-  `docs/explanation/skill-lifecycle-principles.md` explains each trigger and its instrument).
+  context on every session. `/dev-coach` reports it with the other pruning signals (see
+  [chassis's skill-lifecycle-principles.md](https://github.com/kaiverse-io/chassis/blob/main/docs/explanation/skill-lifecycle-principles.md)
+  for each trigger and its instrument).
 - **Use `k >= 3` where a trial is non-deterministic.** `pass@k` says the agent *can* do it;
   `pass^k` says it *reliably* does. Gate on `pass^k` for anything a user depends on.
 - **Cost per passing trial** counts every trial's tokens, failures included, so a skill that wins by

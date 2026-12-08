@@ -8,7 +8,7 @@ status: post-mvp
 # Qortia: Cross-Encoder Reranking and Recall Profiles
 
 **Status:** Post-MVP — not yet implemented. Architecture decided in **ADR-120**
-(`docs/decisions/qortia.md`); see "When to Implement" + correction note below.
+(`host-repo:docs/decisions/qortia.md`); see "When to Implement" + correction note below.
 **Scope:** `platform/app/qortia/recall.py`, `platform/app/qortia/recall_rerank.py`,
 `platform/app/qortia/models.py`, `the agent runtime/mcp_bridge.py`, `litellm.config.yaml`,
 `docker-compose.yml` (new Infinity container)
@@ -18,7 +18,7 @@ via Infinity (Not Ollama). Supersedes §2.1 below.
 
 > **⚠️ Correction (2026-05-30, pre-implementation review).** The §2.1 design below
 > assumed BGE-Reranker-v2-M3 could be served via `ollama/bge-reranker-v2-m3` through
-> LiteLLM's `/rerank` with "no new operational dependency". **This is false on our
+> LiteLLM's `.../rerank` with "no new operational dependency". **This is false on our
 > stack.** LiteLLM `v1.83.7-stable` returns `Unsupported provider: ollama` for rerank
 > (BerriAI/litellm#12187), and ollama's own `/api/rerank` is experimental/unpinned
 > (ollama/ollama#7219). Per **ADR-120**, the cross-encoder must be served by a
@@ -28,7 +28,7 @@ via Infinity (Not Ollama). Supersedes §2.1 below.
 > (§2.2) is independently shippable as **opt-in** (`profile=None` preserves today's
 > path); candidate over-fetch is gated behind the live eval harness (ADR-120 D3).
 **GitHub issue:** #74
-**Research source:** `docs/research/zep-graphiti-review.md` §5 (6 reranker options,
+**Research source:** `host-repo:docs/research/zep-graphiti-review.md` §5 (6 reranker options,
 search config recipes) and §11 (Actionable Patterns #4, #5, #6). Graphiti's
 cross-encoder reranking, pre-built search recipes, and candidate over-fetch pattern.
 
@@ -278,7 +278,7 @@ be in latency-sensitive paths. The profile description in the MCP tool schema
 makes this explicit.
 
 **LiteLLM rerank endpoint.** Verified (2026-05-30): LiteLLM `v1.83.7-stable`
-exposes `/rerank` but supports it **only** for specific providers (Cohere, Jina,
+exposes `.../rerank` but supports it **only** for specific providers (Cohere, Jina,
 Infinity, HF TEI, Bedrock, Azure, Voyage) — **not** ollama (returns
 `Unsupported provider: ollama`, BerriAI/litellm#12187). Infinity is the chosen
 provider precisely because it is LiteLLM-supported, self-hosted, and tenant-safe

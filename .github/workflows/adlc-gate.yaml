@@ -34,7 +34,7 @@ jobs:
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -47,7 +47,6 @@ jobs:
         # blocks on negative lift, any regressed case, or an exceeded token/cost budget.
         run: python3 evals/dev/ablate_skill.py --gate
       - name: Blind-Witness diff-aware security surface audit
-        if: github.event.pull_request.head.repo.full_name == github.repository
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |

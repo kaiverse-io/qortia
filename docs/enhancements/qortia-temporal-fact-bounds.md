@@ -16,7 +16,7 @@ status: implemented
 by default), new API contract (`as_of` parameter, `valid_from` on `MemoryItem`)
 **Depends on:** None
 **GitHub issue:** #73
-**Research source:** `docs/research/zep-graphiti-review.md` §6 (Temporal Bounds)
+**Research source:** `host-repo:docs/research/zep-graphiti-review.md` §6 (Temporal Bounds)
 and §11 (Actionable Pattern #1). Graphiti's `valid_at`/`invalid_at`/`expired_at`
 on `EntityEdge` — the only memory framework reviewed that models temporal fact
 evolution natively.

@@ -33,25 +33,10 @@ broken_contract_guidance =
     Lower layers must never import higher layers — not even inside `if TYPE_CHECKING:`. Define a `typing.Protocol` port in `core` and implement it in `adapters` or `services`.
 
 [importlinter:contract:pure-core-no-vendor-sdks]
-name = Pure core/domain submodules never import cloud, LLM, HTTP, or DB SDKs
-type = forbidden
-source_modules =
-    qortia.core.**
-    qortia.domain.**
-forbidden_modules =
-    boto3
-    botocore
-    aiobotocore
-    azure
-    google
-    vertexai
-    openai
-    anthropic
-    litellm
-    httpx
-    requests
-    aiohttp
-    fastapi
-    sqlalchemy
+name = Pure core/domain modules never import cloud, LLM, HTTP, or DB SDKs
+type = layers
+layers =
+    (boto3) : (botocore) : (aiobotocore) : (azure) : (google) : (vertexai) : (openai) : (anthropic) : (litellm) : (httpx) : (requests) : (aiohttp) : (fastapi) : (sqlalchemy)
+    (qortia.core) : (qortia.domain)
 broken_contract_guidance =
-    Keep `core/` and `domain/` pure, deterministic, and vendor-free. Implement external I/O in `qortia.adapters` behind a `core` Protocol.
+    Keep `core` and `domain` pure, deterministic, and vendor-free. Implement external I/O in `qortia.adapters` behind a `core` Protocol.

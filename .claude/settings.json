@@ -1,10 +1,4 @@
 {
-  "env": {
-    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
-    "OTEL_METRICS_EXPORTER": "console",
-    "OTEL_LOGS_EXPORTER": "console",
-    "OTEL_METRIC_EXPORT_INTERVAL": "60000"
-  },
   "permissions": {
     "allow": [
       "Bash(just:*)",
@@ -43,11 +37,18 @@
       "Bash(*security dump-keychain*)",
       "Read(~/.aws/**)",
       "Read(~/.ssh/id_*)",
+      "Read(~/.ssh/*.pem)",
       "Read(~/.config/gcloud/**)",
       "Read(~/.config/gh/**)",
+      "Read(~/.kube/**)",
+      "Read(~/.netrc)",
+      "Read(~/.pypirc)",
+      "Read(~/.git-credentials)",
       "Read(~/Library/Keychains/**)",
       "Read(./.env)",
-      "Read(**/.env)"
+      "Read(./.env.*)",
+      "Read(**/.env)",
+      "Read(**/.env.*)"
     ]
   },
   "hooks": {
@@ -73,7 +74,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|Read|Edit|Write",
+        "matcher": "Bash|Read|Edit|MultiEdit|Write|Grep",
         "hooks": [
           {
             "type": "command",

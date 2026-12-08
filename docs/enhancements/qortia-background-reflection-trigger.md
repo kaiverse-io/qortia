@@ -39,8 +39,8 @@ and the `LIMIT 50` cap from §2.4 have both been restored in `_trigger_idle_refl
 (reusing `settings.reflection_threshold`, no new setting needed). The doc's own
 §5 test gates for the counter threshold ("agents below threshold not triggered")
 did not previously exist in the test suite either — see
-`tests/unit/test_qortia_enhancements.py::test_trigger_idle_reflections_query_gates_on_reflection_counter`
-and `tests/integration/test_qortia.py::test_idle_reflection_trigger_gates_on_reflection_counter`.
+`tests/unit/test_qortia_enhancements.py` (`test_trigger_idle_reflections_query_gates_on_reflection_counter`)
+and `tests/integration/test_qortia_temporal.py` (`test_idle_reflection_trigger_gates_on_reflection_counter`).
 
 ---
 
