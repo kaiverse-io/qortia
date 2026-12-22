@@ -17,6 +17,7 @@ _THREAD_CAP_ENV_VARS: tuple[str, ...] = (
     "MKL_NUM_THREADS",
     "OPENBLAS_NUM_THREADS",
     "NUMEXPR_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
 )
 for _var in _THREAD_CAP_ENV_VARS:
     os.environ.setdefault(_var, "1")

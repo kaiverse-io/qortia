@@ -42,7 +42,7 @@ async def embed_text(
     litellm_key: str,
     *,
     tenant_id: str | None = None,
-    timeout: float = 30.0,
+    timeout: float = 30.0,  # noqa: ASYNC109 -- forwarded to httpx client request timeout
 ) -> list[float]:
     """Embed a single string via the configured LiteLLM model. No cache.
 
@@ -84,13 +84,13 @@ async def embed_query(query: str, tenant_id: UUID, lang: str = "en") -> list[flo
         embedding = await embed_text(query, litellm_key, tenant_id=tid, timeout=10.0)
         put_cached_embedding(query, tid, effective_lang, embedding)
         return embedding
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- fallback to uncached embedding on error
         logger.warning({"event": "recall_embed_failed", "error": str(exc)})
         try:
             from qortia.telemetry import qortia_recall_degraded
 
             qortia_recall_degraded.add(1, {"reason": "embed_failed", "qortia.tenant_id": tid})
-        except Exception:  # noqa: S110
+        except Exception:  # noqa: S110, BLE001 -- metrics emission must not mask recall failure
             pass
         return None
 

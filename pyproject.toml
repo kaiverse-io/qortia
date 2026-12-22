@@ -53,20 +53,34 @@ dev = [
     "pyyaml>=6.0",
 ]
 
+[tool.uv]
+exclude-newer = "7 days"
+
 [tool.ruff]
 target-version = "py312"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "S", "C901", "UP", "B", "N"]
-ignore = ["S101"]
+select = [
+    "E", "W", "F", "I", "S", "C901", "UP", "B", "N",
+    "RUF", "PGH", "BLE", "TID", "ERA", "T20", "PT", "SIM", "PIE",
+    "ASYNC", "DTZ", "TRY203", "TRY400", "TRY401",
+]
+ignore = ["S101", "PT011", "PT018"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S"]
+"tests/**" = ["S", "T20", "TID251", "DTZ"]
+"tests/integration/**" = ["PT019"]
+"scripts/**" = ["T20", "TID251"]
+"evals/**" = ["T20", "TID251", "ASYNC240"]
+".agents/**" = ["T20", "TID251"]
+"src/qortia/provisioning.py" = ["T20"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
+warn_unreachable = true
+warn_unused_ignores = true
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

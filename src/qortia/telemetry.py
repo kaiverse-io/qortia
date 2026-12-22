@@ -27,7 +27,7 @@ def _make_counter(name: str, description: str) -> _Counter:
         # opentelemetry isn't a declared dependency (optional best-effort telemetry),
         # so its types aren't visible to mypy here — this is a real Any, not silenced.
         return cast(_Counter, meter.create_counter(name, description=description))
-    except Exception:
+    except Exception:  # noqa: BLE001 -- telemetry must never crash caller
         return _NoOpCounter()
 
 

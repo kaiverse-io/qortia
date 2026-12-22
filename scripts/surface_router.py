@@ -39,8 +39,13 @@ SURFACE_GLOBS: dict[str, tuple[str, ...]] = {
         "mcp_config.json",
         ".opengrep/**",
         "scripts/workflow_guard.py",
+        "scripts/workflow_guard_rules.py",
         "scripts/surface_router.py",
         "scripts/check_anti_slop.py",
+        "scripts/check_outcomes.py",
+        "scripts/check_chassis_parity.py",
+        "scripts/check_crap.py",
+        "scripts/check_dry.py",
         "scripts/check_mcp_and_skills.py",
     ),
     "prompts_agents": (
@@ -127,7 +132,10 @@ _CLOSE_OR_MERGE_RE = re.compile(r"\bgh\s+(?:issue\s+close|pr\s+merge)\b")
 
 
 def _norm_path(path: str) -> str:
-    return path.strip().replace("\\", "/").lstrip("./")
+    cleaned = path.strip().replace("\\", "/")
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    return cleaned.lstrip("/")
 
 
 def _matches_any(path: str, globs: tuple[str, ...]) -> bool:

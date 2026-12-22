@@ -2,7 +2,7 @@ name: Product & Customer Outcome Gate
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, edited, synchronize, reopened, ready_for_review]
 
 concurrency:
   group: product-gate-pr-${{ github.event.pull_request.number }}
@@ -14,10 +14,6 @@ permissions:
 jobs:
   product-gate:
     name: Customer & Outcome check
-    if: >-
-      startsWith(github.event.pull_request.title, 'feat:') ||
-      startsWith(github.event.pull_request.title, 'feat(') ||
-      startsWith(github.event.pull_request.title, 'feat!:')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -30,108 +26,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Check Customer & Outcome link on feat PRs
+      - name: Check Customer & Outcome contract
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          python3 - <<'PY'
-          import os, pathlib, re, subprocess, sys
-
-          title = os.environ.get("PR_TITLE", "").strip()
-          body = os.environ.get("PR_BODY", "").strip()
-          if not re.match(r"^feat(?:\([^)]+\))?!?:", title, re.IGNORECASE):
-              print(f"Skipping product gate for non-feat PR: {title!r}")
-              sys.exit(0)
-
-          outcomes = pathlib.Path("OUTCOMES.md")
-          status = "draft"
-          if outcomes.is_file():
-              fm = re.match(r"^---\n(.*?)\n---\n", outcomes.read_text(errors="replace"), re.DOTALL)
-              if fm:
-                  m = re.search(r"^status:\s*(\S+)", fm.group(1), re.MULTILINE)
-                  if m:
-                      status = m.group(1).strip().strip("'\"").lower()
-
-          if status != "active":
-              print(
-                  "::warning file=OUTCOMES.md::OUTCOMES.md is still status: draft while shipping a feat PR "
-                  "— fill OUTCOMES.md + docs/explanation/customers.md and promote to status: active."
-              )
-          else:
-              if not body:
-                  print("::error::Active OUTCOMES.md requires a PR description with Customer & Outcome.", file=sys.stderr)
-                  sys.exit(1)
-              sec = re.search(r"^## Customer & Outcome\b(.*?)(?=^## |\Z)", body, re.MULTILINE | re.DOTALL)
-              if sec:
-                  region = sec.group(1)
-              else:
-                  region = re.sub(
-                      r"^## Verification & Safety\b.*?(?=^## |\Z)",
-                      "",
-                      body,
-                      flags=re.MULTILINE | re.DOTALL,
-                  )
-              if "<!--" in region:
-                  print("::error::Customer & Outcome section still contains unfilled <!-- ... --> placeholders.", file=sys.stderr)
-                  sys.exit(1)
-              cleaned = re.sub(r"<!--.*?-->", "", region, flags=re.DOTALL)
-
-              persona_pat = re.compile(
-                  r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*Target Persona:\*\*|\*\*Target Persona\*\*:|Target Persona:)[ \t]*(.*)$",
-                  re.IGNORECASE | re.MULTILINE,
-              )
-              kpi_pat = re.compile(
-                  r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*OUTCOMES\.md KPI / Guardrail:\*\*|\*\*OUTCOMES\.md KPI / Guardrail\*\*:|OUTCOMES\.md KPI / Guardrail:)[ \t]*(.*)$",
-                  re.IGNORECASE | re.MULTILINE,
-              )
-
-              def has_user_value(val: str) -> bool:
-                  v = val.strip()
-                  if v.lower() in {"", "tbd", "todo", "fixme", "fill me"}:
-                      return False
-                  return len(re.findall(r"[A-Za-z0-9]", v)) >= 2
-
-              persona_m = persona_pat.search(cleaned)
-              kpi_m = kpi_pat.search(cleaned)
-
-              if persona_m is not None or kpi_m is not None:
-                  if persona_m is None or not has_user_value(persona_m.group(1)):
-                      print(
-                          "::error::Customer & Outcome must specify a non-empty Target Persona value (or explicit N/A).",
-                          file=sys.stderr,
-                      )
-                      sys.exit(1)
-                  stripped_rest = kpi_pat.sub("", persona_pat.sub("", cleaned)).strip()
-                  if kpi_m is not None:
-                      if not has_user_value(kpi_m.group(1)):
-                          print(
-                              "::error::Customer & Outcome must specify a non-empty OUTCOMES.md KPI / Guardrail value (or explicit N/A).",
-                              file=sys.stderr,
-                          )
-                          sys.exit(1)
-                  elif not (
-                      has_user_value(stripped_rest)
-                      and re.search(r"\b(kpi|outcome|guardrail|n/a)\b", stripped_rest, re.IGNORECASE)
-                  ):
-                      print(
-                          "::error::Customer & Outcome must also cite an OUTCOMES.md KPI / Guardrail (or explicit N/A).",
-                          file=sys.stderr,
-                      )
-                      sys.exit(1)
-              else:
-                  stripped = kpi_pat.sub("", persona_pat.sub("", cleaned)).strip()
-                  if not (
-                      has_user_value(stripped)
-                      and re.search(r"\b(persona|n/a)\b", stripped, re.IGNORECASE)
-                      and re.search(r"\b(kpi|outcome|guardrail|n/a)\b", stripped, re.IGNORECASE)
-                  ):
-                      print(
-                          "::error::feat PR under active OUTCOMES.md must cite Target Persona + KPI/Guardrail (or explicit N/A).",
-                          file=sys.stderr,
-                      )
-                      sys.exit(1)
-              print("Customer & Outcome check passed for active feat PR.")
-          
-          PY
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+        run: python3 scripts/check_outcomes.py --pr-gate
+      

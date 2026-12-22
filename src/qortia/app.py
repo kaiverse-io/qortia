@@ -49,7 +49,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     await validate_embedding_config()
     try:
         load_spacy_model()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- health probe degrades to unhealthy status
         # Best-effort: NER extraction call sites already degrade gracefully
         # to an empty entity list when no model is loaded.
         logger.warning({"event": "spacy_model_load_failed_at_startup", "error": str(exc)})

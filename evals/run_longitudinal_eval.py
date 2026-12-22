@@ -177,7 +177,7 @@ async def _run_scenario(client: httpx.AsyncClient, scenario: dict[str, Any]) -> 
         if r.status_code == 200:
             episodic_ids.append(r.json()["memory_id"])
 
-    # Wait 5 full embedding cycles: 11 memories × ~2s each = ~22s per batch + buffer
+    # Wait 5 full embedding cycles: 11 memories x ~2s each = ~22s per batch + buffer
     await asyncio.sleep(EMBEDDING_WAIT_SECONDS * 5)
 
     # Phase 3 — Recall BEFORE consolidation (type=lesson — expect 0 results pre-consolidation)

@@ -36,10 +36,7 @@ metadata:
    - **`AGENTS.md` last:** Only non-mechanizable human judgment calls enter `AGENTS.md` (`<=120` lines).
 
 3. **Prune check (instrument-gated).** Read each skill's `prune_signals` from the collector:
-   - `no_recorded_runs` applies only when `skills.run_log_present` is `true`.
-   - `lift_le_zero` and `regressed_cases` apply only when `ablation` is not `null` (`evals/dev/golden/`).
-     `ablation: null` means *unmeasured*, never "no value".
-   - Propose `dormant` or `retired` only on valid signals (excluding `state: "proposed"`), never on rework correlation alone.
+   - Propose `dormant` or `retired` only on valid signals (`bloated_skill`, `stale_review_90d`, or zero callers), excluding `state: "proposed"`, never on rework correlation alone.
 
 4. **Delivery & pyramid health (context, not verdict).** Report `delivery.git` (PR batch size, 14-day
    file rework proxy), `delivery.review` (review rounds, post-review edit tax), `delivery.cost`

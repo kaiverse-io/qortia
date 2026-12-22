@@ -7,13 +7,6 @@
         "timeout": 15
       }
     ],
-    "PreInvocation": [
-      {
-        "type": "command",
-        "command": "f=../.claude/hooks/log-skill-run.sh; [ -f \"$f\" ] || f=.claude/hooks/log-skill-run.sh; [ -f \"$f\" ] && exec bash \"$f\" --antigravity; echo \"{}\"",
-        "timeout": 5
-      }
-    ],
     "PreToolUse": [
       {
         "matcher": "run_command|read_file|view_file|grep_search|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",

@@ -184,9 +184,9 @@ async def test_admin_create_agent_404_when_tenant_missing() -> None:
     with (
         patch("qortia.admin_router.get_main_pool", return_value=pool),
         patch("qortia.admin_router.create_agent", AsyncMock()) as create_mock,
+        pytest.raises(HTTPException) as exc,
     ):
-        with pytest.raises(HTTPException) as exc:
-            await admin_create_agent(AgentCreateRequest(tenant_id=uuid4()))
+        await admin_create_agent(AgentCreateRequest(tenant_id=uuid4()))
     assert exc.value.status_code == 404
     create_mock.assert_not_awaited()
 
@@ -214,9 +214,9 @@ async def test_admin_issue_api_key_404_when_tenant_missing() -> None:
     with (
         patch("qortia.admin_router.get_main_pool", return_value=pool),
         patch("qortia.admin_router.issue_api_key", AsyncMock()) as issue_mock,
+        pytest.raises(HTTPException) as exc,
     ):
-        with pytest.raises(HTTPException) as exc:
-            await admin_issue_api_key(ApiKeyIssueRequest(tenant_id=uuid4()))
+        await admin_issue_api_key(ApiKeyIssueRequest(tenant_id=uuid4()))
     assert exc.value.status_code == 404
     issue_mock.assert_not_awaited()
 

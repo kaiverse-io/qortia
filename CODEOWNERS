@@ -15,6 +15,7 @@ pyproject.toml                 @kaiverse-io/founders
 .claude/hooks/                 @kaiverse-io/founders
 .codex/                        @kaiverse-io/founders
 .mcp.json                      @kaiverse-io/founders
+*mcp-tools.pins.json           @kaiverse-io/founders
 .agents/hooks.json             @kaiverse-io/founders
 .agents/skills/                @kaiverse-io/founders
 AGENTS.md                      @kaiverse-io/founders
@@ -26,14 +27,16 @@ scripts/workflow_guard.py      @kaiverse-io/founders
 scripts/surface_router.py      @kaiverse-io/founders
 scripts/check_anti_slop.py     @kaiverse-io/founders
 scripts/check_doc_truth.py     @kaiverse-io/founders
+scripts/check_outcomes.py      @kaiverse-io/founders
+scripts/check_chassis_parity.py @kaiverse-io/founders
+scripts/check_crap.py          @kaiverse-io/founders
+scripts/check_dry.py           @kaiverse-io/founders
+scripts/ablate_skills.py       @kaiverse-io/founders
 scripts/check_mcp_and_skills.py @kaiverse-io/founders
 scripts/check_feature_map.py   @kaiverse-io/founders
 scripts/check_formal_models.py @kaiverse-io/founders
 scripts/mutate_diff.py         @kaiverse-io/founders
 scripts/ci-remote              @kaiverse-io/founders
-evals/metrics.py               @kaiverse-io/founders
-evals/dev/ablate_skill.py      @kaiverse-io/founders
-evals/dev/golden/              @kaiverse-io/founders
 tests/boundary/                @kaiverse-io/founders
 specs/                         @kaiverse-io/founders
 docs/models/                   @kaiverse-io/founders

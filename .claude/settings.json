@@ -62,19 +62,9 @@
         ]
       }
     ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/log-skill-run.sh\""
-          }
-        ]
-      }
-    ],
     "PreToolUse": [
       {
-        "matcher": "Bash|Read|Edit|MultiEdit|Write|Grep",
+        "matcher": "Bash|Read|Edit|MultiEdit|Write|Grep|NotebookEdit",
         "hooks": [
           {
             "type": "command",

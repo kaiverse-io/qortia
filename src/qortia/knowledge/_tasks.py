@@ -200,32 +200,31 @@ async def _run_weekly_summary_cycle() -> None:
     for tenant in tenants:
         tenant_id = tenant["id"]
         day_offset = int(_hashlib.md5(str(tenant_id).encode()).hexdigest(), 16) % 7  # noqa: S324
-        if datetime.date.today().weekday() != day_offset:
+        if datetime.datetime.now(datetime.UTC).date().weekday() != day_offset:
             continue
         await _summarise_tenant(tenant_id, tenant["weekly_summary_last_run_at"])
 
 
 async def _summarise_tenant(tenant_id: UUID, last_run_at: object) -> None:
-    async with get_main_pool().acquire() as conn:
-        async with conn.transaction():
-            locked = await conn.fetchrow(
-                "SELECT id FROM qortia_tenants WHERE id = $1 FOR UPDATE SKIP LOCKED",
-                tenant_id,
-            )
-            if not locked:
-                return
+    async with get_main_pool().acquire() as conn, conn.transaction():
+        locked = await conn.fetchrow(
+            "SELECT id FROM qortia_tenants WHERE id = $1 FOR UPDATE SKIP LOCKED",
+            tenant_id,
+        )
+        if not locked:
+            return
 
-            if (
-                last_run_at
-                and (
-                    datetime.datetime.now(datetime.UTC) - last_run_at  # type: ignore[operator]
-                ).days
-                < 7
-            ):
-                return
+        if (
+            last_run_at
+            and (
+                datetime.datetime.now(datetime.UTC) - last_run_at  # type: ignore[operator]
+            ).days
+            < 7
+        ):
+            return
 
-            handoffs = await conn.fetch(
-                """
+        handoffs = await conn.fetch(
+            """
                 SELECT om.title, om.content, om.created_at, om.lang, a.name AS agent_name
                 FROM org_memory om
                 LEFT JOIN qortia_agents a ON a.id = om.author_id
@@ -234,31 +233,31 @@ async def _summarise_tenant(tenant_id: UUID, last_run_at: object) -> None:
                   AND om.created_at > now() - interval '7 days'
                 ORDER BY om.created_at DESC
             """,
-                tenant_id,
-            )
+            tenant_id,
+        )
 
-            if len(handoffs) < 3:
-                return
+        if len(handoffs) < 3:
+            return
 
-            summary_content = build_weekly_summary(list(handoffs))
+        summary_content = build_weekly_summary(list(handoffs))
 
-            from collections import Counter
+        from collections import Counter
 
-            lang_counts: Counter[str] = Counter(h["lang"] for h in handoffs if h.get("lang"))
-            dominant_lang = lang_counts.most_common(1)[0][0] if lang_counts else "en"
+        lang_counts: Counter[str] = Counter(h["lang"] for h in handoffs if h.get("lang"))
+        dominant_lang = lang_counts.most_common(1)[0][0] if lang_counts else "en"
 
-            await conn.execute(
-                """
+        await conn.execute(
+            """
                 INSERT INTO org_memory (tenant_id, type, title, content, author_id, entities, lang)
                 VALUES ($1, 'weekly_summary', $2, $3, NULL, '[]', $4)
             """,
-                tenant_id,
-                f"Weekly Summary — {datetime.date.today().isoformat()}",
-                summary_content,
-                dominant_lang,
-            )
+            tenant_id,
+            f"Weekly Summary — {datetime.datetime.now(datetime.UTC).date().isoformat()}",
+            summary_content,
+            dominant_lang,
+        )
 
-            await conn.execute(
-                "UPDATE qortia_tenants SET weekly_summary_last_run_at = now() WHERE id = $1",
-                tenant_id,
-            )
+        await conn.execute(
+            "UPDATE qortia_tenants SET weekly_summary_last_run_at = now() WHERE id = $1",
+            tenant_id,
+        )

@@ -13,7 +13,8 @@ not belong in every stamp; add them here only if this project needs them.
 
 ## Holdout protection (`CODEOWNERS`)
 
-`tests/boundary/` (along with `evals/dev/golden/`) is owned by the repo's `CODEOWNERS` handle.
+`tests/boundary/` (along with runtime eval golden fixtures when `has_runtime_agent` is enabled) is
+owned by the repo's `CODEOWNERS` handle.
 Coding agents cannot silently weaken, skip, or rewrite holdout boundary contracts in an
 unreviewed PR just to make a failing implementation pass — any change here requires explicit
 human owner sign-off.

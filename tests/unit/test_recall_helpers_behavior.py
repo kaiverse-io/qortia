@@ -274,7 +274,7 @@ def test_rrf_fuse_uses_configured_k(monkeypatch: pytest.MonkeyPatch) -> None:
     instead. frequent (5 appearances, importance 0.3) vs single (1
     appearance, importance 0.95) — worked by hand: k=1 gives raw·imp of
     0.435 vs 0.475 (single wins); k=1000 gives 0.00150 vs 0.00095 (frequent
-    wins, since 5×0.3 > 1×0.95 dominates once position differences vanish).
+    wins, since 5x0.3 > 1x0.95 dominates once position differences vanish).
     """
     frequent = _result(rid="frequent", importance=0.3)
     single = _result(rid="single", importance=0.95)

@@ -1,7 +1,7 @@
 rules:
   - id: agent-no-skip-verify
     languages: [generic]
-    pattern-regex: '(?:--no-verify|\bgit\b(?:\s+(?:-[Cc]\s+\S+|--[a-z-]+(?:=\S+)?))*\s+commit\b(?:\s+(?:-[A-EG-Za-ln-z]*[mF]\s+(?:"[^"\n]*"|\x27[^\x27\n]*\x27|[^"\x27\s]\S*)|--[a-z-]+(?:=(?:"[^"\n]*"|\x27[^\x27\n]*\x27|[^"\x27\s]\S*))?|-[A-EG-Za-ln-z]+\b))*\s+-[A-Za-z]*n[A-Za-z]*(?=\s|$))'
+    pattern-regex: '(?:--no-verify|core\.hooksPath|\bHUSKY\s*=\s*0\b|\bPRE_COMMIT_ALLOW_NO_CONFIG\s*=\s*1\b|\bgit\b(?:\s+(?:-[Cc]\s+\S+|--[a-z-]+(?:=\S+)?))*\s+commit\b(?:\s+(?:-[A-EG-Za-ln-z]*[mF]\s*(?:"[^"\n]*"|\x27[^\x27\n]*\x27|[^"\x27\s]\S*)|--[a-z-]+(?:=(?:"[^"\n]*"|\x27[^\x27\n]*\x27|[^"\x27\s]\S*))?|-[A-EG-Za-ln-z]+\b))*\s+-[A-Za-z]*n[A-Za-z]*(?=\s|$))'
     message: >
       Self-weakening: bypassing pre-commit hooks (--no-verify or git commit -n) is forbidden.
       Fix the failing check instead of skipping verification.
@@ -18,26 +18,26 @@ rules:
         - ".claude/settings.json"
         - "**/.codex/rules/**"
         - "**/workflow_guard.py"
+        - "**/workflow_guard_rules.py"
         - "tests/checks/**"
     metadata:
       category: security
       technology: [git]
 
   - id: agent-no-continue-on-error
-    languages: [yaml]
-    pattern-regex: 'continue-on-error:\s*(?:true|\$\{\{)'
+    languages: [generic]
+    pattern-regex: '(?i)continue-on-error:\s*(?:true|yes|\$\{\{)'
     message: >
       Self-weakening: continue-on-error silences CI failures.
       Fix the failing workflow step instead.
     severity: ERROR
     paths:
+      include:
+        - "**/.github/workflows/*.yml"
+        - "**/.github/workflows/*.yaml"
+        - "**/.github/workflows/*.yaml.jinja"
+        - "**/.github/workflows/*.yml.jinja"
       exclude:
-        - "**/*.md"
-        - "**/*.md.jinja"
-        - "**/AGENTS.md*"
-        - "**/CONTRIBUTING.md*"
-        - ".opengrep/**"
-        - "template/.opengrep/**"
         - "tests/checks/**"
     metadata:
       category: security
@@ -45,7 +45,7 @@ rules:
 
   - id: agent-no-bare-noqa
     languages: [python]
-    pattern-regex: '#\s*(?:ruff:\s*)?noqa(?!\s*:\s*[A-Za-z0-9])'
+    pattern-regex: '#\s*(?:ruff:\s*|flake8:\s*)?noqa(?!\s*:\s*[A-Za-z0-9])'
     message: >
       Self-weakening: blanket # noqa suppresses every lint rule on the line.
       Fix the underlying issue; if an external API forces an exception, cite the exact code and reason.
@@ -59,7 +59,7 @@ rules:
 
   - id: agent-no-bare-type-ignore
     languages: [python]
-    pattern-regex: '#\s*type:\s*ignore(?!\s*\[\s*[A-Za-z][A-Za-z0-9_,\s-]*\])'
+    pattern-regex: '#\s*(?:type:\s*ignore(?!\s*\[\s*[A-Za-z][A-Za-z0-9_,\s-]*\])|pyright:\s*ignore(?!\s*\[\s*[A-Za-z])|mypy:\s*ignore-errors\b)'
     message: >
       Self-weakening: bare # type: ignore hides all type errors on the line.
       Fix the type boundary or cite the exact mypy error code in brackets with a reason.
@@ -105,6 +105,7 @@ rules:
         - "template/.opengrep/**"
         - "**/.codex/rules/**"
         - "**/workflow_guard.py"
+        - "**/workflow_guard_rules.py"
         - "tests/checks/**"
     metadata:
       category: security

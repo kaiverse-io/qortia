@@ -393,7 +393,7 @@ def test_extract_entities_unsupported_lang_returns_empty(
 
 
 @pytest.mark.parametrize(
-    "raw,expected",
+    ("raw", "expected"),
     [
         ("EN", "en"),
         ("en-US", "en"),
@@ -410,7 +410,7 @@ def test_memory_item_lang_normalised(raw: str | None, expected: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "raw,expected",
+    ("raw", "expected"),
     [
         ("EN", "en"),
         ("en-US", "en"),
@@ -432,7 +432,7 @@ def test_remember_org_request_lang_normalised(raw: str | None, expected: str) ->
 
 
 @pytest.mark.parametrize(
-    "raw,expected",
+    ("raw", "expected"),
     [
         ("EN", "en"),
         ("en-US", "en"),
@@ -447,7 +447,7 @@ def test_recall_request_lang_normalised(raw: str | None, expected: str | None) -
 
 
 @pytest.mark.parametrize(
-    "raw,expected",
+    ("raw", "expected"),
     [
         ("EN", "en"),
         ("en-US", "en"),

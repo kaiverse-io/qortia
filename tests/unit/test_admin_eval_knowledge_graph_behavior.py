@@ -5,6 +5,7 @@ import json
 import sys
 import types
 from datetime import UTC, datetime, timedelta
+from typing import ClassVar
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
@@ -155,8 +156,12 @@ def test_knowledge_indic_entity_routing_and_load_failure(
     knowledge = importlib.import_module("qortia.knowledge._nlp")
 
     class IndicDoc:
-        ents = [_Ent("राम", "PER"), _Ent("दिल्ली", "LOC"), _Ent("noise", "MISC")]
-        sents = [_Span("राम दिल्ली गया।")]
+        ents: ClassVar[list[_Ent]] = [
+            _Ent("राम", "PER"),
+            _Ent("दिल्ली", "LOC"),
+            _Ent("noise", "MISC"),
+        ]
+        sents: ClassVar[list[_Span]] = [_Span("राम दिल्ली गया।")]
 
     class IndicNLP:
         def __call__(self, _text: str) -> IndicDoc:

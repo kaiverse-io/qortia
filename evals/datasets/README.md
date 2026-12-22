@@ -34,7 +34,7 @@ IOB2, per-language `test` splits.
 - License: ODC-BY (per the HF dataset card)
 - Vendored: 2026-08-11
 - Languages kept: `hi`, `bn`, `ta`, `te`, `mr` (`_INDIC_MODEL` routing table,
-  `src/qortia/knowledge.py`) + `en` (non-Indic default path) + one control language
+  `src/qortia/knowledge/`) + `en` (non-Indic default path) + one control language
   outside both (`de`), to exercise the `ner_lang_fallback_to_en` path rather than only
   the two designed-for routes.
 

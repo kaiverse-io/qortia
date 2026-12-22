@@ -76,9 +76,67 @@ _BATCH = 500
 # with embedding=NULL — recall's ANN search cannot see it until the worker
 # catches up.
 _STOPWORDS = frozenset(
-    """a an and are as at be but by can do does for from had has have how i if in into is it
-    its me my no not of on or should so than that the their them then there these they this to
-    us was we what when where which who why will with would you your""".split()
+    [
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "but",
+        "by",
+        "can",
+        "do",
+        "does",
+        "for",
+        "from",
+        "had",
+        "has",
+        "have",
+        "how",
+        "i",
+        "if",
+        "in",
+        "into",
+        "is",
+        "it",
+        "its",
+        "me",
+        "my",
+        "no",
+        "not",
+        "of",
+        "on",
+        "or",
+        "should",
+        "so",
+        "than",
+        "that",
+        "the",
+        "their",
+        "them",
+        "then",
+        "there",
+        "these",
+        "they",
+        "this",
+        "to",
+        "us",
+        "was",
+        "we",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+        "why",
+        "will",
+        "with",
+        "would",
+        "you",
+        "your",
+    ]
 )
 
 
@@ -94,7 +152,7 @@ def _fetch() -> Path:
         return target
     CACHE.mkdir(parents=True, exist_ok=True)
     print(f"downloading {BEIR_URL} …", flush=True)
-    with urllib.request.urlopen(BEIR_URL, timeout=300) as resp:  # noqa: S310 - pinned https host
+    with urllib.request.urlopen(BEIR_URL, timeout=300) as resp:
         blob = resp.read()
     with zipfile.ZipFile(io.BytesIO(blob)) as zf:
         zf.extractall(CACHE)
@@ -186,7 +244,7 @@ class _AgentClient:
         return resp.json()["pending"]  # type: ignore[no-any-return]
 
 
-async def _wait_for_embeddings(client: _AgentClient, *, timeout: float = 900.0) -> float:
+async def _wait_for_embeddings(client: _AgentClient, *, timeout: float = 900.0) -> float:  # noqa: ASYNC109 -- deadline budget for external polling loop
     t0 = time.perf_counter()
     while True:
         pending = await client.pending_embeddings()

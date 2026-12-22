@@ -58,6 +58,9 @@ just e2e-embeddings mock   # remember → embed → recall smoke
 | `just ci` | Exactly what CI runs: lint, types, import boundaries, anti-slop, MCP/skill hygiene, shell lint, file size, gate integrity, tests, formal models, docs links, architecture coverage |
 | `just preflight` | Fast (`<1s`) local static + anti-slop + rule-enforcer gate for inner-loop edits |
 | `just test-fast <paths>` | Fast targeted `pytest` run skipping the whole-package coverage floor |
+| `just ci-crap` | Enforce `CRAP < 10` complexity-vs-coverage ceiling (`scripts/check_crap.py`) |
+| `just ci-dry` | Enforce structural AST duplication ceiling `DRY < 0.8` (`scripts/check_dry.py`) |
+| `just ci-wheel` | Build wheel and verify package importability in an isolated `uvx` environment |
 | `just ci-mutate-diff` | Diff-scoped AST mutation check against `origin/main` to catch assertion theatre |
 | `just ci-remote` | Push current feature branch and run full `just ci` on GitHub Actions cloud runners |
 | `just verify` | Run before calling a task done: `just ci` plus the project's own end-to-end checks |

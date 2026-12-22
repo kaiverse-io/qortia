@@ -89,7 +89,13 @@ else
     expected_event="workflow_dispatch"
   else
     echo "→ No open PR and default branch lacks workflow_dispatch — creating Draft PR …"
-    pr_url="$(gh pr create --draft --fill)"
+    if [ -f .github/PULL_REQUEST_TEMPLATE.md ]; then
+      pr_title="$(git log -1 --pretty=%s)"
+      pr_url="$(gh pr create --draft --title "$pr_title" --body-file .github/PULL_REQUEST_TEMPLATE.md)"
+      echo "→ Fill ## Summary, ## Customer & Outcome, and ## Verification & Safety before marking ready."
+    else
+      pr_url="$(gh pr create --draft --fill)"
+    fi
     echo "→ Draft PR: $pr_url"
   fi
 fi
