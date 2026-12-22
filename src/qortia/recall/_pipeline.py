@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import defaultdict
+from collections.abc import Coroutine
+from typing import Any
 from uuid import UUID
 
 from fastapi import Depends, Header
@@ -40,6 +42,14 @@ from qortia.recall_helpers import (
 from qortia.recall_rerank import _bfs_entity_traversal, _llm_rerank
 
 logger = logging.getLogger(__name__)
+_BACKGROUND_TASKS: set[asyncio.Task[object]] = set()
+
+
+def _spawn_background_task(coro: Coroutine[Any, Any, Any]) -> asyncio.Task[object]:
+    task: asyncio.Task[object] = asyncio.create_task(coro)
+    _BACKGROUND_TASKS.add(task)
+    task.add_done_callback(_BACKGROUND_TASKS.discard)
+    return task
 
 
 # ── Type-routed strategies ───────────────────────────────────
@@ -82,7 +92,7 @@ async def _record_recall_access(
                     ids,
                     tenant_id,
                 )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- graceful recall stage fallback
         logger.warning({"event": "recall_access_tracking_failed", "error": str(exc)})
         try:
             from qortia.telemetry import qortia_recall_degraded
@@ -90,7 +100,7 @@ async def _record_recall_access(
             qortia_recall_degraded.add(
                 1, {"reason": "access_failed", "qortia.tenant_id": str(tenant_id)}
             )
-        except Exception:  # noqa: S110
+        except Exception:  # noqa: S110, BLE001 -- metrics emission must not mask access-log failure
             pass
 
 
@@ -189,7 +199,7 @@ async def _record_work_order_outcome(
                 outcome,
                 memory_count,
             )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- graceful recall stage fallback
         logger.warning({"event": "outcome_record_failed", "error": str(exc)})
 
 
@@ -224,7 +234,7 @@ async def _log_session_reads(
                 work_order_id,
                 private_ids,
             )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- graceful recall stage fallback
         logger.warning({"event": "session_reads_log_failed", "error": str(exc)})
 
 
@@ -279,7 +289,7 @@ async def _hybrid_recall_pipeline(  # noqa: C901
                         "qortia.tenant_id": str(agent.tenant_id),
                     },
                 )
-            except Exception:  # noqa: S110
+            except Exception:  # noqa: S110, BLE001 -- metrics emission must not break recall loop
                 pass
             continue
         for r in list(rs):  # type: ignore[arg-type]
@@ -293,7 +303,7 @@ async def _hybrid_recall_pipeline(  # noqa: C901
 
     try:
         query_entities = extract_entities(body.query)
-    except Exception:
+    except Exception:  # noqa: BLE001 -- graceful recall stage fallback
         query_entities = []
     entity_links: set[str] = set()
     top_entity_summary: str | None = None
@@ -430,10 +440,10 @@ async def recall(  # noqa: C901
                 memory_clearance_order=clearance_order,
                 agent_division=agent_division,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 -- background access logging must not crash
             logger.warning({"event": "recall_access_record_failed", "error": str(exc)})
 
-    asyncio.create_task(_safe_record_recall_access())
+    _spawn_background_task(_safe_record_recall_access())
 
     if isinstance(x_work_order_id, str) and x_work_order_id:
         try:
@@ -452,7 +462,7 @@ async def recall(  # noqa: C901
                     agent_division=agent_division,
                 )
 
-            asyncio.create_task(_safe_log_session_reads())
+            _spawn_background_task(_safe_log_session_reads())
 
     logger.info(
         {

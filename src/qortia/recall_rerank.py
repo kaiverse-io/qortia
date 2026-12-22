@@ -59,7 +59,7 @@ async def _llm_rerank(
         seen = {r.id for r in reranked}
         reranked += [r for r in results if r.id not in seen]
         return reranked
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- rerank failure falls back to original order
         logger.warning({"event": "rerank_failed", "error": str(exc)})
         return results
 

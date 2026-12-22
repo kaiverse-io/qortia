@@ -44,7 +44,7 @@ async def chat_completion(
     model: str,
     prompt: str,
     litellm_key: str,
-    timeout: float,
+    timeout: float,  # noqa: ASYNC109 -- forwarded to httpx client request timeout
     json_mode: bool = False,
     max_tokens: int | None = None,
     log_event: str | None = None,

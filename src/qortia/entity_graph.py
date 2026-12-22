@@ -53,7 +53,7 @@ async def _update_entity_summary(
             max_tokens=200,
         )
         return content.strip()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- best-effort entity extraction
         logger.warning({"event": "entity_summary_update_failed", "error": str(exc)})
         return existing_summary
 
@@ -161,7 +161,7 @@ async def _maybe_update_entity_summary(
         elif link_count >= 3 and link_count % 3 == 0:
             try:
                 litellm_key = await get_litellm_key(str(tenant_id))
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 -- skip malformed entity row
                 logger.warning({"event": "entity_summary_key_fetch_failed", "error": str(exc)})
                 return
             new_summary = await _update_entity_summary(
@@ -191,7 +191,7 @@ async def _maybe_update_entity_summary(
                 agent_id,
                 entity_text,
             )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- best-effort graph lookup
         logger.warning({"event": "entity_summary_write_failed", "error": str(exc)})
 
 
@@ -221,7 +221,7 @@ async def _populate_graph_batch() -> None:
                         entity_pairs: list[tuple[str, str]] = [
                             (e[0], e[1]) for e in json.loads(row["entities"])
                         ]
-                    except Exception:
+                    except Exception:  # noqa: BLE001 -- best-effort graph edge update
                         entity_pairs = []
                     for ent_text, ent_type in entity_pairs:
                         await conn.execute(
@@ -271,7 +271,7 @@ async def _populate_graph_batch() -> None:
                 async with conn.transaction():
                     try:
                         entity_pairs = [(e[0], e[1]) for e in json.loads(row["entities"])]
-                    except Exception:
+                    except Exception:  # noqa: BLE001 -- best-effort graph merge
                         entity_pairs = []
                     for ent_text, ent_type in entity_pairs:
                         await conn.execute(
@@ -304,5 +304,5 @@ async def _populate_graph_batch() -> None:
                         "UPDATE org_memory SET is_graphed = true WHERE id = $1",
                         row["id"],
                     )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- best-effort graph summary
         logger.warning({"event": "graph_population_failed", "error": str(exc)})

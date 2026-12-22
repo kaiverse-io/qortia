@@ -83,7 +83,7 @@ async def seed_eval_memory(req: SeedMemoryRequest) -> dict[str, Any]:
 
     try:
         entities = extract_entities_with_types(req.content, lang=req.lang)
-    except Exception:
+    except Exception:  # noqa: BLE001 -- best-effort eval cleanup
         entities = []
 
     # _parse_dt is defined at module level

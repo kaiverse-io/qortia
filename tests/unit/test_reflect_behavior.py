@@ -249,7 +249,7 @@ async def test_write_reflections_refuses_to_prune_every_existing_memory(
     monkeypatch.setattr("qortia.reflect._core.get_main_pool", lambda: object())
     monkeypatch.setattr("qortia.knowledge.extract_entities_with_types", lambda *_a, **_kw: [])
 
-    written, counter = await _write_reflections(
+    written, _counter = await _write_reflections(
         agent_id=AGENT_ID,
         tenant_id=TENANT_ID,
         reflections=[

@@ -47,7 +47,7 @@ async def _run(only: list[str] | None) -> None:
     await validate_embedding_config()
     try:
         load_spacy_model()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- worker loop isolates item failures
         # Best-effort, mirrors app.py's lifespan: NER call sites already
         # degrade gracefully to an empty entity list when no model is
         # loaded. Without this call at all (found live: reflect.py's

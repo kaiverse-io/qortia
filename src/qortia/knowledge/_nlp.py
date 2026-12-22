@@ -54,13 +54,12 @@ def _get_indic_pipeline(lang: str) -> Any:
         try:
             _indic_pipelines[model] = spacy.load(model)
             logger.info({"event": "spacy_model_loaded", "model": model, "lang": lang})
-        except OSError as exc:
-            logger.error(
+        except OSError:
+            logger.exception(
                 {
                     "event": "spacy_model_load_failed",
                     "model": model,
                     "lang": lang,
-                    "error": str(exc),
                 }
             )
             raise
@@ -77,7 +76,7 @@ def load_spacy_model() -> None:
     # fail English NER startup (OSS installs often ship en_core_web_sm only).
     try:
         _get_indic_pipeline("hi")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- optional Indic NER warmup is non-fatal
         logger.info({"event": "indic_ner_warmup_skipped", "error": str(exc)})
 
 
@@ -238,7 +237,7 @@ def extract_index_fields(heading: str, text: str, lang: str = "en") -> dict[str,
                 )
             )[:10]
             summary = " ".join(s.text.strip() for s in sentences[:2])
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- NER failure degrades to punctuation summary
         logger.warning({"event": "index_fields_ner_degraded", "lang": lang, "error": str(exc)})
         # First ~2 sentences by punctuation — good enough for index_summary BM25.
         parts = [
@@ -251,7 +250,7 @@ def extract_index_fields(heading: str, text: str, lang: str = "en") -> dict[str,
     if not summary:
         summary = text[:500].strip()
 
-    questions = ([heading] + noun_chunks) if heading else noun_chunks
+    questions = [heading, *noun_chunks] if heading else noun_chunks
 
     return {
         "index_summary": summary,

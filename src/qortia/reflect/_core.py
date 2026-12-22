@@ -148,7 +148,7 @@ async def reflect(agent: AgentIdentity = Depends(require_agent)) -> ReflectRespo
         if r["action"] in ("CREATE", "UPDATE"):
             try:
                 new_embeddings[i] = await _get_embedding(r["content"], litellm_key)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 -- continue reflection loop on tenant error
                 logger.warning({"event": "reflect_embed_failed", "error": str(exc)})
                 new_embeddings[i] = None
 
@@ -288,7 +288,7 @@ async def _write_reflections(  # noqa: C901
                 from qortia.knowledge import extract_entities_with_types
 
                 entities = extract_entities_with_types(r["content"], lang=r.get("lang", "en"))
-            except Exception:
+            except Exception:  # noqa: BLE001 -- continue reflection loop on memory error
                 entities = []
 
             row_id = await conn.fetchval(
@@ -392,9 +392,9 @@ async def _call_litellm_reflect(  # noqa: C901
                     raise ValueError("importance must be numeric")
                 if not r.get("content"):
                     raise ValueError("content must not be empty")
-    except (ValueError, json.JSONDecodeError) as exc:
-        logger.error({"event": "reflection_llm_malformed", "error": str(exc)})
-        raise HTTPException(500, "Reflection failed: malformed LLM response")  # noqa: B904
+    except (ValueError, json.JSONDecodeError):
+        logger.exception({"event": "reflection_llm_malformed"})
+        raise HTTPException(500, "Reflection failed: malformed LLM response")  # noqa: B904 -- omit internal traceback from HTTP client
 
     return reflections  # type: ignore[no-any-return]
 

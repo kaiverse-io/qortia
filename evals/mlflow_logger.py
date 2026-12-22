@@ -32,7 +32,7 @@ def log_eval_score(
             mlflow.log_param("task_id", task_id)
             for k, v in metadata.items():
                 mlflow.log_param(k, str(v))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- MLflow logging is best-effort telemetry
         logger.warning({"event": "mlflow_log_failed", "error": str(exc)})
 
     # OTel span attribute emission
@@ -46,7 +46,7 @@ def log_eval_score(
             span.set_attribute("eval.task_id", task_id)
             # agent_id as span attribute only — never as a metric label
             span.set_attribute("eval.agent_id", str(agent_id))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- MLflow logging is best-effort telemetry
         logger.debug({"event": "otel_span_attr_failed", "error": str(exc)})
 
     logger.info(

@@ -25,7 +25,7 @@ async def close_litellm_client() -> None:
 
 
 def get_litellm_client() -> httpx.AsyncClient:
-    assert _litellm_client is not None, "LiteLLM client not initialised"  # noqa: S101
+    assert _litellm_client is not None, "LiteLLM client not initialised"
     return _litellm_client
 
 

@@ -146,7 +146,7 @@ async def test_llm_rerank_uses_settings_rerank_model() -> None:
 
     captured_model = {}
 
-    async def fake_post(path, headers, json, timeout):
+    async def fake_post(path, headers, json, timeout):  # noqa: ASYNC109 -- mirrors httpx.AsyncClient.post signature
         captured_model["model"] = json["model"]
         resp = MagicMock()
         resp.status_code = 200

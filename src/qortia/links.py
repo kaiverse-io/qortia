@@ -60,7 +60,7 @@ async def _find_similar_memories(
                 top_n,
             )
         return [{"id": r["id"], "similarity": float(r["similarity"])} for r in rows]
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- best-effort link scoring
         logger.warning({"event": "memory_link_find_failed", "error": str(exc)})
         return []
 
@@ -93,7 +93,7 @@ async def _upsert_memory_links(
                     target_id,
                     similarity,
                 )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- best-effort link creation
         logger.warning({"event": "memory_link_upsert_failed", "error": str(exc)})
 
 
@@ -165,7 +165,7 @@ async def _expand_with_links(  # noqa: C901
                 agent_id,
             )
 
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- best-effort link query
         logger.warning({"event": "memory_link_expand_failed", "error": str(exc)})
         return results
 

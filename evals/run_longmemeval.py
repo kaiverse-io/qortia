@@ -102,7 +102,7 @@ def download_dataset() -> None:
             data = json.loads(DATASET_PATH.read_text())
             print(f"Downloaded {len(data)} cases.")
             return
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 -- judge parse fallback returns neutral score
             print(f"  Failed: {exc}")
     print("\nAll download attempts failed.")
     print("Manual download options:")

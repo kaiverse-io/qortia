@@ -77,7 +77,7 @@ async def test_chat_completion_wraps_bare_timeout_error_with_a_message(
     client.post = AsyncMock(side_effect=TimeoutError())
     monkeypatch.setattr("qortia.chat.get_litellm_client", lambda: client)
 
-    with pytest.raises(ChatCompletionError, match="timed out after 5.0s"):
+    with pytest.raises(ChatCompletionError, match=r"timed out after 5\.0s"):
         await chat_completion(model="m", prompt="p", litellm_key="key", timeout=5.0)
 
 
@@ -89,7 +89,7 @@ async def test_chat_completion_wraps_httpx_timeout_exception(
     client.post = AsyncMock(side_effect=httpx.ReadTimeout("timed out"))
     monkeypatch.setattr("qortia.chat.get_litellm_client", lambda: client)
 
-    with pytest.raises(ChatCompletionError, match="timed out after 5.0s"):
+    with pytest.raises(ChatCompletionError, match=r"timed out after 5\.0s"):
         await chat_completion(model="m", prompt="p", litellm_key="key", timeout=5.0)
 
 

@@ -17,6 +17,7 @@ pytest-asyncio (mode=auto) manages its own per-test loop; the two never mix.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import threading
 from pathlib import Path
@@ -42,7 +43,7 @@ MOCK_EMBEDDING = [0.1] * 1024
 # Fixed test value for QORTIA_ADMIN_TOKEN — set for the whole session so
 # qortia.admin_router (ADR-004) is mounted on the shared app_client, same as
 # QORTIA_EVAL_MODE gates qortia.eval_router below. Not a real secret.
-ADMIN_TOKEN = "qortia-admin-test-token"  # noqa: S105
+ADMIN_TOKEN = "qortia-admin-test-token"
 
 POSTGRES_URL: str = ""
 POSTGRES_SUPERUSER_URL: str = ""
@@ -192,7 +193,7 @@ def _app_and_loop(setup_infrastructure: None, _pg_urls: tuple[str, str]):  # typ
                 started["ac"] = ac
                 _ready.set()
 
-                while not _shutdown.is_set():
+                while not _shutdown.is_set():  # noqa: ASYNC110 -- polling background thread shutdown flag
                     await asyncio.sleep(0.05)
 
                 await ac.__aexit__(None, None, None)
@@ -369,10 +370,8 @@ def committed_conn(setup_infrastructure: None, _session_loop: asyncio.AbstractEv
 
     async def _cleanup():
         for table, row_id in reversed(inserted):
-            try:
-                await c.execute(f"DELETE FROM {table} WHERE id = $1", row_id)  # noqa: S608
-            except Exception:
-                pass
+            with contextlib.suppress(Exception):
+                await c.execute(f"DELETE FROM {table} WHERE id = $1", row_id)
         await c.close()
 
     _call(_session_loop, _cleanup())

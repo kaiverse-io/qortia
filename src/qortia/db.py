@@ -38,7 +38,7 @@ async def close_main_pool() -> None:
 
 
 def get_main_pool() -> asyncpg.Pool:
-    assert _pool is not None, "Postgres pool not initialised — call init_main_pool() at startup"  # noqa: S101
+    assert _pool is not None, "Postgres pool not initialised — call init_main_pool() at startup"
     return _pool
 
 

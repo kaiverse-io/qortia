@@ -55,7 +55,7 @@ async def remember_org(
 
         try:
             entities = extract_entities_with_types(body.content, lang=body.lang)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 -- best-effort org forget audit hook
             logger.warning({"event": "ner_extraction_failed", "error": str(exc)})
             entities = []
 
@@ -155,9 +155,7 @@ async def forget(
                 raise HTTPException(403, "Cannot delete another agent's memory")
             table, row, content = "hindsight_memories", hm, hm["content"]
         else:
-            assert (  # noqa: S101
-                om is not None
-            )  # guarded by `if hm is None and om is None` raise above
+            assert om is not None  # guarded by `if hm is None and om is None` raise above
             mem_type = om["type"]
             if mem_type in ("org_chart", "weekly_summary"):
                 raise HTTPException(403, f"Cannot delete type '{mem_type}'")

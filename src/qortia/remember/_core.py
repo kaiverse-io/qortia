@@ -43,7 +43,7 @@ def _detect_lang(text: str) -> str:
     try:
         detected = str(detect(text))
         return detected.split("-")[0].lower()
-    except Exception:
+    except Exception:  # noqa: BLE001 -- best-effort background hook
         return "en"
 
 
@@ -211,7 +211,7 @@ async def remember(
                     )
             try:
                 entities = extract_entities_with_types(mem.content, lang=effective_lang)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 -- best-effort post-write enrichment
                 logger.warning({"event": "ner_extraction_failed", "error": str(exc)})
                 entities = []
 
