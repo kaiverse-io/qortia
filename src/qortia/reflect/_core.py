@@ -392,8 +392,10 @@ async def _call_litellm_reflect(  # noqa: C901
                     raise ValueError("importance must be numeric")
                 if not r.get("content"):
                     raise ValueError("content must not be empty")
-    except (ValueError, json.JSONDecodeError):
-        logger.exception({"event": "reflection_llm_malformed"})
+    except (ValueError, json.JSONDecodeError) as exc:
+        logger.exception(
+            {"event": "reflection_llm_malformed", "error": str(exc)}  # noqa: TRY401 -- JSON log record expects explicit error key
+        )
         raise HTTPException(500, "Reflection failed: malformed LLM response")  # noqa: B904 -- omit internal traceback from HTTP client
 
     return reflections  # type: ignore[no-any-return]
