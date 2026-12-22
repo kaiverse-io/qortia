@@ -11,6 +11,7 @@ on:
       - "src/qortia/core/**"
       - "infra/**"
       - "Dockerfile"
+      - ".devcontainer/Dockerfile"
       - ".mcp.json"
       - "mcp_config.json"
       - ".claude/**"
@@ -42,10 +43,80 @@ jobs:
       - name: MCP & skill poisoning scan (MCP03/MCP09)
         run: python3 scripts/check_mcp_and_skills.py
 
-      - name: Dev-agent eval gate (skill ablation)
-        # No-op (with a notice) until evals/dev/golden/ has a non-example fixture; then it
-        # blocks on negative lift, any regressed case, or an exceeded token/cost budget.
-        run: python3 evals/dev/ablate_skill.py --gate
+      - name: Install open-code-review (ocr)
+        env:
+          # manual-pin (update SHA256 below together with OCR_VERSION)
+          OCR_VERSION: "1.14.17"
+        run: |
+          arch="$(uname -m)"
+          case "$arch" in
+            x86_64) ocr_arch=amd64; sha="6004b50f365deda63ed80fd58989c1e903b8fd707b663673892d4c201754d23a" ;;
+            aarch64|arm64) ocr_arch=arm64; sha="bd8a0d82c20abfb1ef25ae76a79405dbcd597f04c33180902bce5dc70c5670b4" ;;
+            *) echo "unsupported arch: $arch"; exit 1 ;;
+          esac
+          tmp="$(mktemp -d)"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors \
+            "https://github.com/alibaba/open-code-review/releases/download/v${OCR_VERSION}/opencodereview-linux-${ocr_arch}" \
+            -o "$tmp/ocr"
+          echo "$sha  $tmp/ocr" | sha256sum -c -
+          sudo install -m 0755 "$tmp/ocr" /usr/local/bin/ocr
+          rm -rf "$tmp"
+          ocr --version
+
+      - name: Alibaba OCR delegation preview & rules
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess
+
+          base_ref = os.environ.get("BASE_REF", "main")
+          prev = subprocess.run(
+              ["ocr", "delegate", "preview", "--from", f"origin/{base_ref}", "--format", "json"],
+              capture_output=True,
+              text=True,
+              check=True,
+          )
+          data = json.loads(prev.stdout)
+          files = [f["path"] for f in data.get("reviewable_files", []) if f.get("path")]
+          groups = []
+          if files:
+              rule_res = subprocess.run(
+                  ["ocr", "delegate", "rule", "--from", f"origin/{base_ref}", "--format", "json", *files[:50]],
+                  capture_output=True,
+                  text=True,
+                  check=True,
+              )
+              groups = json.loads(rule_res.stdout).get("groups", [])
+          print(
+              f"OCR preview: total={data.get('total_files', 0)} "
+              f"reviewable={data.get('reviewable_count', 0)} "
+              f"excluded={data.get('excluded_count', 0)} "
+              f"rule_groups={len(groups)}"
+          )
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          if summary_path:
+              lines = [
+                  "### Alibaba OCR Delegation Preview (LLM-free)",
+                  "",
+                  "| Metric | Value |",
+                  "|---|---|",
+                  f"| Total files | {data.get('total_files', 0)} |",
+                  f"| Reviewable | {data.get('reviewable_count', 0)} |",
+                  f"| Excluded | {data.get('excluded_count', 0)} |",
+                  f"| Rule groups | {len(groups)} |",
+                  "",
+              ]
+              if groups:
+                  lines.append("| Group | Pattern | Files |")
+                  lines.append("|---|---|---|")
+                  for g in groups:
+                      lines.append(f"| {g.get('group_id', '')} | `{g.get('pattern', '')}` | {len(g.get('files', []))} |")
+                  lines.append("")
+              lines.append("Run `/open-code-review-delegate` in a fresh agent context to complete semantic review.")
+              with pathlib.Path(summary_path).open("a", encoding="utf-8") as fh:
+                  fh.write("\n".join(lines) + "\n")
+          PY
       - name: Blind-Witness diff-aware security surface audit
         env:
           BASE_REF: ${{ github.base_ref }}

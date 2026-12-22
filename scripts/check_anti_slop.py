@@ -8,6 +8,7 @@ import ast
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tokenize
@@ -27,11 +28,6 @@ _SKIP_B = (".pytest_cache", ".mypy_cache", ".ruff_cache", "build", "dist")
 SKIP_DIRS = frozenset((*_SKIP_A, *_SKIP_B))
 MOCK_MODULES = frozenset({"unittest.mock", "mock", "pytest_mock"})
 MOCK_SYMBOLS = frozenset({"Mock", "MagicMock", "AsyncMock", "NonCallableMock", "patch"})
-_FIX_A = ("self", "cls", "mocker", "monkeypatch", "tmp_path", "tmp_path_factory", "tmpdir")
-_FIX_B = ("tmpdir_factory", "capsys", "capsysbinary", "capfd", "capfdbinary", "caplog", "recwarn")
-_FIX_C = ("request", "pytestconfig", "record_property", "record_testsuite_property", "cache")
-_FIX_D = ("record_xml_attribute", "doctest_namespace", "event_loop")
-_BUILTIN_FIXTURES = frozenset((*_FIX_A, *_FIX_B, *_FIX_C, *_FIX_D))
 
 _SUPPRESSION_RE = re.compile(r"^#\s*(?:ruff:\s*)?(noqa|type:\s*ignore)\b(.*)$", re.IGNORECASE)
 _NOQA_CODE_RE = re.compile(r"^:\s*[A-Za-z]+\d+")
@@ -51,7 +47,8 @@ _NARRATION_RE = re.compile(
     r"Iterate\s+(?:over|through)|Set\s+up\s+the)\b)\s*:?",
     re.IGNORECASE,
 )
-_CITATION_RE = re.compile(r"(?:https?://|\bADR-\d+|\bRFC\s*\d+|#\d+|\bGH-\d+|\[Why:)")
+_BIDI_EXTS = (".py", ".sh", ".md", ".json", ".yaml", ".yml", ".toml")
+_CITATION_RE = re.compile(r"(?:https?://|\bADR-\d+|\bRFC\s*\d+|#\d{2,}|\bGH-\d+|\[Why:)")
 _AI_BUZZWORDS_RE = re.compile(
     r"\b(delve|delves|delving|pivotal|testament|vibrant|tapestry|utilize|utilizes|utilizing|"
     r"it is important to note that|in order to)\b",
@@ -79,7 +76,7 @@ def _load_config(root: Path) -> tuple[str, float, int, tuple[str, ...]]:
 def _iter_repo_files(root: Path, explicit_paths: list[Path]) -> list[Path]:
     if explicit_paths:
         return [p.resolve() for p in explicit_paths if p.is_file()]
-    if (root / ".git").exists() and (git_exe := _which_git()):
+    if (root / ".git").exists() and (git_exe := shutil.which("git")):
         cmd = [
             git_exe,
             "-C",
@@ -107,12 +104,15 @@ def _iter_repo_files(root: Path, explicit_paths: list[Path]) -> list[Path]:
     return found
 
 
-def _which_git() -> str | None:
-    for d in os.environ.get("PATH", "").split(os.pathsep):
-        cand = Path(d) / "git"
-        if cand.is_file() and os.access(cand, os.X_OK):
-            return str(cand)
-    return None
+def _check_bidi(rel: str, text: str) -> list[str]:
+    errs: list[str] = []
+    for ln, line in enumerate(text.splitlines(), 1):
+        for ch in line:
+            cp = ord(ch)
+            if 0x202A <= cp <= 0x202E or 0x2066 <= cp <= 0x2069:
+                errs.append(f"::error file={rel},line={ln}::SEC-SLOP-010 BiDi override U+{cp:04X}")
+                break
+    return errs
 
 
 def _markdown_allowed(rel: str, extra_prefixes: tuple[str, ...]) -> bool:
@@ -196,22 +196,19 @@ def _has_verification(
 
 
 def _is_tautology(expr: ast.expr) -> bool:
-    if isinstance(expr, ast.Constant) and expr.value is True:
-        return True
-    if (
-        isinstance(expr, ast.UnaryOp)
-        and isinstance(expr.op, ast.Not)
-        and isinstance(expr.operand, ast.Constant)
-        and expr.operand.value is False
-    ):
-        return True
-    return (
-        isinstance(expr, ast.Compare)
-        and len(expr.ops) == 1
-        and len(expr.comparators) == 1
-        and isinstance(expr.ops[0], (ast.Eq, ast.Is))
-        and ast.dump(expr.left) == ast.dump(expr.comparators[0])
-    )
+    if isinstance(expr, ast.Constant):
+        return bool(expr.value)
+    if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, ast.Not):
+        return isinstance(expr.operand, ast.Constant) and not bool(expr.operand.value)
+    if isinstance(expr, ast.BoolOp):
+        vals = [_is_tautology(v) for v in expr.values]
+        return all(vals) if isinstance(expr.op, ast.And) else any(vals)
+    if isinstance(expr, ast.Compare) and len(expr.ops) == 1 and len(expr.comparators) == 1:
+        rhs = expr.comparators[0]
+        if isinstance(expr.ops[0], (ast.Eq, ast.Is)) and ast.dump(expr.left) == ast.dump(rhs):
+            return True
+        return isinstance(expr.left, ast.Constant) and isinstance(rhs, ast.Constant)
+    return False
 
 
 def _classify_comment_text(rel: str, ln: int, text: str) -> tuple[str | None, bool]:
@@ -279,19 +276,28 @@ def _check_comments(rel: str, src: str, *, max_ratio: float, min_lines: int) -> 
 
 
 def _check_src_sleep(rel: str, tree: ast.AST, pkg: str) -> list[str]:
+    mod_aliases: set[str] = {"time", "asyncio"}
+    sleep_aliases: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            mod_aliases.update(a.asname or a.name for a in node.names if a.name in mod_aliases)
+        elif isinstance(node, ast.ImportFrom) and node.module in {"time", "asyncio"}:
+            sleep_aliases.update(a.asname or a.name for a in node.names if a.name == "sleep")
     errors: list[str] = []
     for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
+        if not isinstance(node, ast.Call):
+            continue
+        hit_attr = (
+            isinstance(node.func, ast.Attribute)
             and node.func.attr == "sleep"
             and isinstance(node.func.value, ast.Name)
-            and node.func.value.id in {"time", "asyncio"}
-        ):
+            and node.func.value.id in mod_aliases
+        )
+        hit_name = isinstance(node.func, ast.Name) and node.func.id in sleep_aliases
+        if hit_attr or hit_name:
             errors.append(
-                f"::error file={rel},line={node.lineno}::AST-SLOP-008 raw "
-                f"`{node.func.value.id}.sleep()` in src/ outside adapters/; inject a clock "
-                f"or backoff primitive in `{pkg or '<pkg>'}.adapters`"
+                f"::error file={rel},line={node.lineno}::AST-SLOP-008 raw sleep() in src/ "
+                f"outside adapters/; inject a clock/backoff in `{pkg or '<pkg>'}.adapters`"
             )
     return errors
 
@@ -308,10 +314,25 @@ def _docstring_constant_ids(tree: ast.AST) -> set[int]:
     }
 
 
+def _patch_arg_str_ids(tree: ast.AST) -> set[int]:
+    ids: set[int] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        fn = node.func
+        is_patch = (isinstance(fn, ast.Name) and fn.id == "patch") or (
+            isinstance(fn, ast.Attribute)
+            and (fn.attr == "patch" or (isinstance(fn.value, ast.Name) and fn.value.id == "patch"))
+        )
+        if is_patch:
+            ids.update(id(s) for a in node.args for s in ast.walk(a) if isinstance(s, ast.Constant))
+    return ids
+
+
 def _detect_mock_isolation(tree: ast.AST, pkg: str) -> tuple[bool, bool]:
     uses_mock = touches_sut = False
     sut_roots = {pkg, "scripts", "evals"} - {""}
-    doc_ids = _docstring_constant_ids(tree)
+    excluded = _docstring_constant_ids(tree) | _patch_arg_str_ids(tree)
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             uses_mock |= any(a.name in MOCK_MODULES for a in node.names)
@@ -320,64 +341,47 @@ def _detect_mock_isolation(tree: ast.AST, pkg: str) -> tuple[bool, bool]:
             mod = node.module or ""
             uses_mock |= mod in MOCK_MODULES or any(a.name in MOCK_SYMBOLS for a in node.names)
             touches_sut |= mod.split(".")[0] in sut_roots or node.level > 0
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(
-            "test_"
-        ):
-            arg_names = {a.arg for a in (*node.args.args, *node.args.kwonlyargs)}
-            uses_mock |= "mocker" in arg_names
-            touches_sut |= bool(arg_names - _BUILTIN_FIXTURES)
-        elif (
-            isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id == "mocker"
-        ):
-            uses_mock |= node.attr in (*MOCK_SYMBOLS, "spy", "stub")
-        elif (
-            isinstance(node, ast.Constant)
-            and isinstance(node.value, str)
-            and id(node) not in doc_ids
-        ):
-            touches_sut |= any(r in node.value for r in ("scripts/", "evals/", pkg or "__none__"))
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.name.startswith("test_"):
+                uses_mock |= "mocker" in {a.arg for a in (*node.args.args, *node.args.kwonlyargs)}
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            if node.value.id == "mocker":
+                uses_mock |= node.attr in (*MOCK_SYMBOLS, "spy", "stub")
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            s_ok = ("scripts/", "evals/", pkg or "__none__")
+            touches_sut |= id(node) not in excluded and any(r in node.value for r in s_ok)
     return uses_mock, touches_sut
 
 
 def _check_ast(rel: str, src: str, *, pkg: str) -> list[str]:
-    errors: list[str] = []
     try:
         tree = ast.parse(src, filename=rel)
     except SyntaxError as exc:
-        ln = exc.lineno or 1
-        return [f"::error file={rel},line={ln}::AST-SLOP-000 invalid Python syntax: {exc.msg}"]
-    if rel.startswith("src/") and "/adapters/" not in rel:
-        errors.extend(_check_src_sleep(rel, tree, pkg))
-    if not (rel.startswith("tests/") and Path(rel).name.startswith("test_")):
+        return [f"::error file={rel},line={exc.lineno or 1}::AST-SLOP-000 syntax: {exc.msg}"]
+    ad_re = rf"^src/{re.escape(pkg)}/adapters/" if pkg else r"^src/[^/]+/adapters/"
+    in_src = rel.startswith("src/") and not re.match(ad_re, rel)
+    errors = _check_src_sleep(rel, tree, pkg) if in_src else []
+    fname = Path(rel).name
+    if not (rel.startswith("tests/") and (fname.startswith("test_") or fname.endswith("_test.py"))):
         return errors
-
     uses_mock, touches_sut = _detect_mock_isolation(tree, pkg)
     if uses_mock and not touches_sut:
         errors.append(
-            f"::error file={rel}::AST-SLOP-003 mock-only test file never imports or exercises "
-            f"`{pkg or 'src/'}` — test real behaviour at boundaries, not mocks in isolation"
+            f"::error file={rel}::AST-SLOP-003 mock-only test never exercises `{pkg or 'src/'}`"
         )
-
     helpers = {
         n.name: n
         for n in ast.walk(tree)
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and not n.name.startswith("test_")
     }
     for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(
-            "test_"
-        ):
-            if not _has_verification(node, helpers):
-                errors.append(
-                    f"::error file={rel},line={node.lineno}::AST-SLOP-001 `{node.name}` has no "
-                    "assertion, `pytest.raises`, or mock `assert_*` verification (coverage theatre)"
-                )
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.name.startswith("test_") and not _has_verification(node, helpers):
+                msg = f"AST-SLOP-001 `{node.name}` has no verification"
+                errors.append(f"::error file={rel},line={node.lineno}::{msg}")
         elif isinstance(node, ast.Assert) and _is_tautology(node.test):
             errors.append(
-                f"::error file={rel},line={node.lineno}::AST-SLOP-002 tautological assertion "
-                "(`assert True` / self-comparison) proves nothing"
+                f"::error file={rel},line={node.lineno}::AST-SLOP-002 tautological assertion"
             )
     return errors
 
@@ -406,20 +410,29 @@ def _group_errors(errors: list[str]) -> dict[tuple[str, str], list[str]]:
     return grouped
 
 
+def _group_metric(code: str, group: list[str]) -> int:
+    if code == "TOK-SLOP-006" and (m := re.search(r"density (\d+)/", group[0])):
+        return int(m.group(1))
+    return len(group)
+
+
 def _apply_baseline(errors: list[str], baseline: dict[tuple[str, str], int]) -> list[str]:
     if not baseline:
         return errors
     kept: list[str] = []
     for key, group in _group_errors(errors).items():
         ceiling = baseline.get(key)
+        count = _group_metric(key[1], group)
         if ceiling is None:
             kept.extend(group)
-        elif len(group) > ceiling:
+        elif count > ceiling:
             kept.extend(group)
             kept.append(
-                f"::error file={key[0]}::{key[1]} count {len(group)} exceeds "
+                f"::error file={key[0]}::{key[1]} count {count} exceeds "
                 f"{BASELINE_FILE} ratchet ceiling ({ceiling})"
             )
+        elif count < ceiling:
+            print(f"::notice file={key[0]}::{key[1]} dropped {ceiling}->{count}; tighten baseline")
     return kept
 
 
@@ -432,7 +445,7 @@ def _write_baseline(root: Path, errors: list[str]) -> int:
         return 0
     rows = [
         "# Anti-slop baseline ratchet — counts may only decrease, never increase.",
-        *[f"{rel}\t{code}\t{len(group)}" for (rel, code), group in sorted(grouped.items())],
+        *[f"{r}\t{c}\t{_group_metric(c, g)}" for (r, c), g in sorted(grouped.items())],
     ]
     bfile.write_text("\n".join(rows) + "\n", encoding="utf-8")
     return 0
@@ -456,18 +469,19 @@ def main(argv: list[str] | None = None) -> int:
         if not path.is_relative_to(root):
             continue
         rel = path.relative_to(root).as_posix()
+        if rel.endswith(_BIDI_EXTS):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            errors.extend(_check_bidi(rel, text))
         if rel.endswith(".md"):
             if not _markdown_allowed(rel, extra_md):
                 errors.append(
                     f"::error file={rel}::MD-SLOP-007 unsolicited Markdown file `{rel}` — place "
                     "durable docs under `docs/` (Diataxis) or lessons under `.agents/memory/`"
                 )
-            text = path.read_text(encoding="utf-8", errors="replace")
             errors.extend(_check_steering_prose(rel, text))
         elif rel.endswith(".py"):
-            src = path.read_text(encoding="utf-8", errors="replace")
-            errors.extend(_check_comments(rel, src, max_ratio=max_ratio, min_lines=min_lines))
-            errors.extend(_check_ast(rel, src, pkg=pkg))
+            errors.extend(_check_comments(rel, text, max_ratio=max_ratio, min_lines=min_lines))
+            errors.extend(_check_ast(rel, text, pkg=pkg))
 
     if args.write_baseline:
         if args.paths:

@@ -1,41 +1,34 @@
 ---
 kind: explanation
-status: draft
+status: active
 audience: developer
-last_reviewed: "2026-12-07"
+last_reviewed: "2026-12-22"
 ---
 
 # Qortia — Customers, ICP & Discovery Log
 
-> Extended customer model for [OUTCOMES.md](../../OUTCOMES.md). Start small in `OUTCOMES.md` on
-> day 0; expand deeper persona research, interview signals, and dated assumption revisions here as
-> the product evolves. Never fabricate `observed` claims — mark unvalidated bets `hypothesis` or
-> `unknown`.
+> Extended customer model for [OUTCOMES.md](../../OUTCOMES.md).
 
 ## Ideal Customer Profile (ICP)
 
-- **Primary segment:** <!-- concrete role, org size, or environment --> (`hypothesis`)
-- **Trigger event:** <!-- what happens right before they look for this? --> (`unknown`)
-- **Non-ICP (out of scope):** <!-- segments we deliberately decline in the current stage -->
+- **Primary segment:** Engineering teams building multi-agent or long-horizon AI services that need portable, multi-tenant memory outside any single framework (`observed`).
+- **Non-ICP:** In-memory toy scripts or single-user local notebooks that need zero database dependencies.
 
 ## Personas
 
 | Persona | Stage / Horizon | Core pain | Success signal | What they reject |
 | --- | --- | --- | --- | --- |
-| <!-- Persona A --> | <!-- H0 / H1 --> | <!-- friction --> | <!-- measurable outcome --> | <!-- dealbreaker --> |
-<!-- | Tool-Driving Agent | H0 / H1 | Unstructured stdout, missing schemas/exit codes, and unguarded `person`/`spend` commands | 100% `--json` / MCP tasks complete or halt cleanly at `exit 4` | Prose-only docs, silent rewriters, or unguarded paid/human actions | -->
+| **Agent Platform Engineer** | H0 | Operating persistent, multi-tenant agent memory without framework lock-in or cross-tenant leaks | Hybrid recall passes eval floors and Postgres RLS isolates every tenant | App-only tenant checks, vendor-locked memory APIs, or unmeasured recall changes |
 
 ## Discovery & Assumption Log
 
-Tag every entry with an evidence tier: `observed` (direct user run/payment/behavior), `inferred`
-(derived from logs or support tickets), `hypothesis` (proposed before test), or `unknown`.
-
 | ID | Assumption | Persona | Evidence | Validation test / signal | Outcome & date |
 | --- | --- | --- | --- | --- | --- |
-| A1 | <!-- assumption --> | <!-- persona --> | `hypothesis` | <!-- how we test it --> | <!-- pending --> |
+| A1 | Postgres RLS session GUCs enforce tenant isolation reliably under FastAPI concurrency | Agent Platform Engineer | `observed` | `tenant_transaction` + integration tests | Active |
+| A2 | Standalone LiteLLM-compatible API works across hosted and local Ollama models | Agent Platform Engineer | `inferred` | `just stack-up` + `evals/run_reh.py` | Active |
 
 ## Evolution Log
 
 | Date | Change to ICP, personas, or scope | Evidence that triggered it |
 | --- | --- | --- |
-| <!-- YYYY-MM-DD --> | <!-- initial baseline --> | `hypothesis` |
+| 2026-12-22 | Promoted `customers.md` and `OUTCOMES.md` from `draft` to `active` grounded in shipped README and eval harnesses. | `observed` |

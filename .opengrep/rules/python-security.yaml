@@ -4,9 +4,12 @@ rules:
     paths:
       include:
         - "src/**"
+        - "scripts/**"
     pattern-either:
       - pattern: subprocess.$FUNC(..., shell=True, ...)
+      - pattern: asyncio.create_subprocess_shell(...)
       - pattern: os.system(...)
+      - pattern: os.popen(...)
     message: >
       Security: avoid shell=True in subprocess calls or os.system(), which enables command injection.
       Pass an argument list with shell=False (the default) instead.
@@ -67,6 +70,9 @@ rules:
       - pattern: cPickle.load(...)
       - pattern: _pickle.loads(...)
       - pattern: _pickle.load(...)
+      - pattern: pickle.Unpickler(...)
+      - pattern: marshal.loads(...)
+      - pattern: marshal.load(...)
     message: >
       Security: pickle deserialization of untrusted data leads to arbitrary code execution.
       Use JSON or a validated schema instead.
@@ -91,6 +97,7 @@ rules:
       - pattern: $SESSION.patch(..., verify=False, ...)
       - pattern: $SESSION.delete(..., verify=False, ...)
       - pattern: ssl._create_unverified_context(...)
+      - pattern: ssl.CERT_NONE
     message: >
       Security: disabling TLS certificate verification (verify=False / ssl=False) exposes traffic to MITM attacks.
       Verify certificates using the system trust store or an explicit CA bundle.

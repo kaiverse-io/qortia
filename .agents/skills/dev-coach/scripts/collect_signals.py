@@ -444,6 +444,34 @@ def collect_pyramid_health(git_rework: dict) -> dict:
     )
 
 
+def collect_longitudinal_telemetry() -> dict:
+    fpath = pathlib.Path(".agents/memory/friction.jsonl")
+    total = blank_cwd = over_35 = over_100 = 0
+    if fpath.is_file():
+        for raw in fpath.read_text(errors="replace").splitlines():
+            try:
+                row = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(row, dict):
+                continue
+            total += 1
+            if not str(row.get("cwd") or "").strip():
+                blank_cwd += 1
+            turns = int(row.get("turns") or 0) if str(row.get("turns") or "").isdigit() else 0
+            over_35 += int(turns > 35)
+            over_100 += int(turns > 100)
+    rc, rev_out = _run(["git", "log", "--since=7.days", "--grep=^Revert", "--oneline"])
+    reverts_7d = len(rev_out.splitlines()) if rc == 0 and rev_out else 0
+    return dict(
+        friction_entries=total,
+        blank_cwd_pct=round((blank_cwd / total) * 100.0, 2) if total else 0.0,
+        turn_warning_count=over_35,
+        mega_session_share=round(over_100 / total, 3) if total else 0.0,
+        reverts_7d=reverts_7d,
+    )
+
+
 def main() -> int:
     cost = collect_codeburn()
     git_deliv, review, rework = (
@@ -459,6 +487,7 @@ def main() -> int:
         ctx_corrections=collect_ctx(),
         git_rework=rework,
         pyramid_health=collect_pyramid_health(rework),
+        longitudinal=collect_longitudinal_telemetry(),
         skills=collect_skills(),
     )
     json.dump(payload, sys.stdout, indent=2)

@@ -11,12 +11,10 @@ import time
 from typing import NamedTuple
 
 _P1 = (".agents/", ".claude/", ".codex/", ".devcontainer/", ".github/", ".opengrep/", "docs/")
-_P2 = ("evals/", "prompts/", "schemas/", "scripts/", "template/", "tests/")
+_P2 = ("evals/", "infra/", "prompts/", "schemas/", "scripts/", "src/", "template/", "tests/")
 REPO_PATH_PREFIXES = _P1 + _P2
 SLOT_DIRS = frozenset(["specs", "docs/models", "infra", "prompts", "schemas/cli"])
 GENERATED_CLI_PATHS = frozenset(["docs/reference/cli-commands.md", "llms.txt"])
-_H1 = ("(if present)", "not yet drafted", "quick answers & objection handling")
-OPTIONAL_HINTS = (*_H1, "from a clean `chassis` checkout", "_example")
 _S1 = frozenset(["app", "bin", "dev", "etc", "github-trigger", "healthz", "home", "opt", "orgs"])
 _S2 = frozenset(["private", "proc", "projects", "registry", "repos", "skill", "tmp", "usr"])
 PATH_SLASH_IGNORE = _S1 | _S2 | frozenset(["var", "workspaces", "compact", "context", "usage"])
@@ -24,11 +22,17 @@ CHASSIS_META_DOCS = frozenset(["AGENTS.md", "CLAUDE.md", "README.md", "SECURITY.
 _LOC_SECS = ("hard rules", "hard rules & workflow", "workflow & memory")
 _CL = [("AGENTS.md", s) for s in _LOC_SECS] + [("CLAUDE.md", s) for s in _LOC_SECS]
 CHASSIS_LOCAL_SECTIONS = frozenset([*_CL, ("CONTRIBUTING.md", "working locally")])
-_DS = ("work" + "force", "kalai" + "nova", "kbm" + "-desk", "ag" + "nova", "qor" + "tia")
-_DS_ALL = (*_DS, "mar" + "qe", "ai" + "ther")
-_LEAK_RE = re.compile(
-    r"(?i)\b(?:" + "|".join(re.escape(t) for t in _DS_ALL) + r")\b|" + re.escape("employ" + "ees/")
-)
+
+
+def _load_leak_re(root: pathlib.Path) -> re.Pattern[str]:
+    terms = ["employ" + "ees/"]
+    deny_file = root / ".oss-hygiene-deny.txt"
+    if deny_file.is_file():
+        lines = [ln.strip() for ln in _read(deny_file).splitlines()]
+        terms.extend(ln for ln in lines if ln and not ln.startswith("#"))
+    return re.compile(r"(?i)(?:" + "|".join(re.escape(t) for t in terms) + r")")
+
+
 _RECIPE_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*)(?:\s[^:]*)?:(?!=)")
 _JINJA_IF_RE = re.compile(r"\{[%]-?\s*if\s+[^%]+[%]\}([^{}%]+)\{[%]-?\s*endif\s*-?[%]\}")
 _SEE_SECT_RE = re.compile(r'(?:[Ss]ee\s+)`?([A-Za-z0-9_./-]+\.md)`?(?:\'s)?\s+"([^"]+)"')
@@ -147,8 +151,8 @@ def discover_skills(root: pathlib.Path) -> frozenset[str]:
             has_md = (entry / "SKILL.md").is_file() or (entry / "SKILL.md.jinja").is_file()
             if ("{" * 2) not in name and has_md:
                 skills.add(name)
-    pc = root / ".devcontainer/post-create.sh"
-    if pc.is_file() and "graphifyy==" in _read(pc):
+    hook = root / ".claude/hooks/session-start-cockpit.sh"
+    if hook.is_file() and "graphify" in _read(hook):
         skills.add("graphify")
     return frozenset(skills)
 
@@ -183,7 +187,7 @@ def iter_prose_lines(text: str) -> list[ProseLine]:
         if raw.strip().startswith("```"):
             in_fence = not in_fence
         elif not in_fence:
-            if m_h := re.match(r"^#{1,3}\s+(.+?)\s*$", raw):
+            if m_h := re.match(r"^#{1,2}\s+(.+?)\s*$", raw):
                 cur_h2 = m_h.group(1).strip().lower()
             work, in_comment = _strip_html_comments(raw, in_comment)
             if work.strip():
@@ -203,7 +207,7 @@ def check_codeowners_and_gitignore(ctx: RepoContext) -> list[str]:
             pats.append(pat)
             if "*" not in pat and clean not in SLOT_DIRS and not (ctx.root / clean).exists():
                 errors.append(f"DOC-CODEOWNERS-001 CODEOWNERS:{ln}: pattern `{pat}` does not exist")
-        if not any(p.strip("/") == "scripts" for p in pats):
+        if not any(p.strip("/") in {"scripts", "scripts/*", "scripts/**"} for p in pats):
             listed = {p.lstrip("/") for p in pats}
             errors.extend(
                 f"DOC-CODEOWNERS-002 CODEOWNERS: gate script `{gs}` omitted from CODEOWNERS"
@@ -282,14 +286,15 @@ def check_comments_and_leaks(ctx: RepoContext) -> list[str]:
             seen.add(p.resolve())
             errors.extend(_check_config_comment_file(ctx, rel))
     if ctx.is_chassis and (ctx.root / "template").is_dir():
+        leak_re = _load_leak_re(ctx.root)
         self_real = pathlib.Path(__file__).resolve()
         for f in sorted((ctx.root / "template").rglob("*")):
             if not f.is_file() or f.resolve() == self_real or "__pycache__" in f.as_posix():
                 continue
             frel = f.relative_to(ctx.root).as_posix()
             for ln, line in enumerate(_read(f).splitlines(), 1):
-                if hit := _LEAK_RE.search(line):
-                    errors.append(f"DOC-GENERIC-001 {frel}:{ln}: downstream name `{hit.group(0)}`")
+                if hit := leak_re.search(line):
+                    errors.append(f"DOC-GENERIC-001 {frel}:{ln}: forbidden token `{hit.group(0)}`")
                     break
     return errors
 
@@ -373,13 +378,18 @@ def _check_recipes_and_skills(ctx: RepoContext, rel: str, pl: ProseLine) -> list
 
 
 def _check_backtick_paths(ctx: RepoContext, rel: str, pl: ProseLine, prev_text: str) -> list[str]:
-    if any(h in pl.text.lower() for h in OPTIONAL_HINTS) or "chassis's" in prev_text.lower():
+    low = pl.text.lower()
+    skips = ("not yet drafted", "quick answers & objection handling", "from a clean `chassis`")
+    if any(h in low for h in skips) or "chassis's" in prev_text.lower():
         return []
-    errors: list[str] = []
-    is_meta = rel in CHASSIS_META_DOCS or rel.startswith(("docs/explanation/", ".agents/skills/"))
+    meta_pfx = ("docs/explanation/", ".agents/skills/")
+    errors, is_meta = [], rel in CHASSIS_META_DOCS or rel.startswith(meta_pfx)
     allow_tmpl = ctx.is_chassis and is_meta
     for m_bt in re.finditer(r"`([^`\n]+)`", pl.text):
         tok = m_bt.group(1).strip()
+        tail = pl.text[m_bt.end() : m_bt.end() + 20].lower()
+        if "_example" in tok or "(if present)" in tail:
+            continue
         bad_ch = " " in tok or any(c in tok for c in "*<>{}$|=();")
         if bad_ch or not tok.startswith(REPO_PATH_PREFIXES):
             continue
@@ -401,7 +411,9 @@ def _check_backtick_paths(ctx: RepoContext, rel: str, pl: ProseLine, prev_text: 
     return errors
 
 
-def _check_track_copier(ctx: RepoContext, rel: str, pl: ProseLine, prev_low: str) -> list[str]:
+def _check_track_copier(
+    ctx: RepoContext, rel: str, pl: ProseLine, prev_low: str, in_ct: bool = False
+) -> list[str]:
     errors, win = [], f"{prev_low} {pl.text.lower()}"
     if "git-tracked" in win and not any(n in win for n in ("not git-tracked", "never", "ignored")):
         for gi in ctx.gitignored:
@@ -409,7 +421,7 @@ def _check_track_copier(ctx: RepoContext, rel: str, pl: ProseLine, prev_low: str
             if f"`{gi}`" in pl.text or (gb.endswith(".jsonl") and f"`{gb}`" in pl.text):
                 msg = f"DOC-TRACK-001 {rel}:{pl.lineno}: gitignored `{gi}` called git-tracked"
                 errors.append(msg)
-    if ctx.copier_defs and pl.text.lstrip().startswith("|"):
+    if in_ct and ctx.copier_defs and pl.text.lstrip().startswith("|"):
         cols = [c.strip() for c in pl.text.strip().strip("|").split("|")]
         if len(cols) >= 2 and re.fullmatch(r"`[a-z][a-z0-9_]*`", cols[0]):
             opt, dcell = cols[0].strip("`"), cols[1].strip("`")
@@ -422,8 +434,7 @@ def _check_track_copier(ctx: RepoContext, rel: str, pl: ProseLine, prev_low: str
 
 
 def check_markdown_docs(ctx: RepoContext) -> list[str]:
-    errors: list[str] = []
-    skip_segs = (".git/", "graphify-out/", ".venv/")
+    errors, skip_segs = [], (".git/", "graphify-out/", ".venv/")
     for md in sorted(ctx.root.rglob("*.md")):
         rel = md.relative_to(ctx.root).as_posix()
         if any(s in md.as_posix() for s in skip_segs) or rel == "CHANGELOG.md":
@@ -432,17 +443,22 @@ def check_markdown_docs(ctx: RepoContext) -> list[str]:
             ctx.is_chassis and rel.startswith(("template/", "evals/"))
         ):
             continue
-        prose = iter_prose_lines(_read(md))
+        prose, in_tbl, in_copier_tbl = iter_prose_lines(_read(md)), False, False
         for idx, pl in enumerate(prose):
-            prev = (
-                prose[idx - 1].text if (idx > 0 and prose[idx - 1].lineno == pl.lineno - 1) else ""
-            )
+            prev = prose[idx - 1].text if idx > 0 and prose[idx - 1].lineno == pl.lineno - 1 else ""
+            s = pl.text.lstrip()
+            if s.startswith("|"):
+                if not in_tbl:
+                    hdr_keys = ("option", "flag", "question", "copier")
+                    in_tbl, in_copier_tbl = True, any(k in s.lower() for k in hdr_keys)
+            else:
+                in_tbl = in_copier_tbl = False
             errors.extend(_check_links_and_wikilinks(md, rel, pl))
             if not rel.startswith(".agents/memory/"):
                 errors.extend(_check_headings(ctx, md, rel, pl))
                 errors.extend(_check_recipes_and_skills(ctx, rel, pl))
                 errors.extend(_check_backtick_paths(ctx, rel, pl, prev))
-                errors.extend(_check_track_copier(ctx, rel, pl, prev.lower()))
+                errors.extend(_check_track_copier(ctx, rel, pl, prev.lower(), in_ct=in_copier_tbl))
     return errors
 
 
@@ -451,15 +467,13 @@ def build_context(root: pathlib.Path) -> RepoContext:
     jf, tjf = root / "justfile", root / "template/justfile.jinja"
     rec, gs = parse_justfile(_read(jf)) if jf.is_file() else (frozenset(), frozenset())
     trec = parse_justfile(_read(tjf))[0] if tjf.is_file() else frozenset()
-    tgi = parse_gitignore(root / "template/.gitignore.jinja") if ic else frozenset()
-    gi = parse_gitignore(root / ".gitignore") | tgi
+    gi = parse_gitignore(root / ".gitignore")
+    gi |= parse_gitignore(root / "template/.gitignore.jinja") if ic else frozenset()
     hcli = ic or any((root / "src").glob("*/agent_cli/__init__.py"))
     tidx = build_template_index(root / "template") if ic else frozenset()
     cdefs = parse_copier_options(root / "copier.yml")
-    args = (root, ic, hcli, rec, gs, trec, cdefs, gi, tidx)
-    return RepoContext(
-        *args, discover_repo_jsonl_refs(root), discover_skills(root), discover_coach_steps(root)
-    )
+    refs = (discover_repo_jsonl_refs(root), discover_skills(root), discover_coach_steps(root))
+    return RepoContext(root, ic, hcli, rec, gs, trec, cdefs, gi, tidx, *refs)
 
 
 def audit_repository(root: pathlib.Path) -> list[str]:
@@ -471,15 +485,12 @@ def audit_repository(root: pathlib.Path) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root", type=pathlib.Path, default=pathlib.Path("."))
-    root = ap.parse_args(argv).root.resolve()
-    t0 = time.perf_counter()
-    errors = audit_repository(root)
-    ms = (time.perf_counter() - t0) * 1000.0
+    root, t0 = ap.parse_args(argv).root.resolve(), time.perf_counter()
+    errors, ms = audit_repository(root), (time.perf_counter() - t0) * 1000.0
+    for err in errors:
+        sys.stderr.write(f"::error::{err}\n")
     if errors:
-        for err in errors:
-            sys.stderr.write(f"::error::{err}\n")
-        msg = f"Doc-truthfulness gate FAILED: {len(errors)} defect(s) in {ms:.1f} ms ({root})\n"
-        sys.stderr.write(msg)
+        sys.stderr.write(f"Doc-truthfulness gate FAILED: {len(errors)} defect(s) in {ms:.1f} ms\n")
         return 1
     sys.stdout.write(f"Doc-truthfulness gate PASSED: 0 defects in {ms:.1f} ms ({root})\n")
     return 0

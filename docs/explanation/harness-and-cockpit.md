@@ -19,8 +19,8 @@ This project's safety and quality floor comes from two places: universally, in C
 per-harness, via that harness's own workspace config — which requires a human to trust this
 project on their machine before it takes effect:
 
-- **Antigravity**: `.agents/hooks.json` (`SessionStart` running `.claude/hooks/session-start-cockpit.sh --antigravity`, `PreInvocation` running `.claude/hooks/log-skill-run.sh --antigravity`, and `PreToolUse`, `PostToolUse`, and `Stop` hooks invoking `scripts/workflow_guard.py`, which imports `scripts/surface_router.py` on `Stop`, blocking destructive git/shell commands and host credential-store reads while logging friction to `~/.local/state/workflow-guard/friction.jsonl` and skill runs to gitignored `.agents/memory/skill-runs.jsonl`).
-- **Claude Code**: `.claude/settings.json` (`permissions.allow`/`deny`, `SessionStart` -> `.claude/hooks/session-start-cockpit.sh`, `UserPromptSubmit` -> `.claude/hooks/log-skill-run.sh`, and `PreToolUse`/`PostToolUse`/`PostToolUseFailure`/`Stop` -> `scripts/workflow_guard.py`) — active once you accept the workspace-trust dialog.
+- **Antigravity**: `.agents/hooks.json` (`SessionStart` running `.claude/hooks/session-start-cockpit.sh --antigravity`, and `PreToolUse`, `PostToolUse`, and `Stop` hooks invoking `scripts/workflow_guard.py`, which imports `scripts/surface_router.py` on `Stop`, blocking destructive git/shell commands and host credential-store reads while logging friction to `~/.local/state/workflow-guard/friction.jsonl`).
+- **Claude Code**: `.claude/settings.json` (`permissions.allow`/`deny`, `SessionStart` -> `.claude/hooks/session-start-cockpit.sh`, and `PreToolUse`/`PostToolUse`/`PostToolUseFailure`/`Stop` -> `scripts/workflow_guard.py`) — active once you accept the workspace-trust dialog.
 - **Codex CLI**: `.codex/config.toml` (`approval_policy`, `sandbox_mode`) and
   `.codex/rules/default.rules` (denies `git commit --no-verify` /
   `git push --no-verify` and destructive prefixes; see that file's comment for positional-prefix
@@ -37,7 +37,7 @@ for the full reasoning.
 
 The single-source pattern applies at both repository and machine scope so standing rules and lean skills stay consistent across harnesses:
 
-- **Repository level:** keep `AGENTS.md` and `.agents/skills/` canonical; point harness adapters at them (`CLAUDE.md` via `@AGENTS.md`, `.github/copilot-instructions.md` referencing `AGENTS.md`, `.claude/skills/` symlinked to `.agents/skills/`). Workspace lifecycle hooks live in `.agents/hooks.json` (Antigravity) and `.claude/settings.json` (Claude Code), calling `scripts/workflow_guard.py` (which imports `scripts/surface_router.py`) and `.claude/hooks/log-skill-run.sh`. Remote CI offloading uses `just ci-remote` (`scripts/ci-remote`).
+- **Repository level:** keep `AGENTS.md` and `.agents/skills/` canonical; point harness adapters at them (`CLAUDE.md` via `@AGENTS.md`, `.github/copilot-instructions.md` referencing `AGENTS.md`, `.claude/skills/` symlinked to `.agents/skills/`). Workspace lifecycle hooks live in `.agents/hooks.json` (Antigravity) and `.claude/settings.json` (Claude Code), calling `scripts/workflow_guard.py` (which imports `scripts/surface_router.py`). Remote CI offloading uses `just ci-remote` (`scripts/ci-remote`).
 - **Machine-global level (`~/`):** keep standing operator posture and local resource policy in `~/.agents/AGENTS.md` and shared lean skills under `~/.agents/skills/`. Run `scripts/bootstrap-global-harness.sh` from a clean `chassis` checkout on any machine to sync versioned global skills and link `~/.codex/AGENTS.md`, `~/.gemini/config/GEMINI.md`, `@~/.agents/AGENTS.md` in `~/.claude/CLAUDE.md`, and per-harness `skills/` dirs; pass `scripts/bootstrap-global-harness.sh --with-cockpit` on bare hosts to also install pinned `ctx`, `codeburn`, `abtop`, and `graphify`.
 
 ## AI-usage cockpit & coaching
@@ -46,8 +46,8 @@ Every cockpit tool is a **passive observer**, **on-demand advisor**, or **loud g
 silent read-path rewriter/interceptor ([ADR-004](https://github.com/kaiverse-io/chassis/blob/main/docs/decisions/adrs/adr-004-no-silent-rewriters.md),
 [ADR-002](https://github.com/kaiverse-io/chassis/blob/main/docs/decisions/adrs/adr-002-ai-usage-cockpit.md)):
 
-- **codeburn** (`just metrics`) and **abtop** (`just monitor`) are installed by
-  `.devcontainer/post-create.sh`. Both read local session data with no OTEL required. Cost note:
+- **codeburn** (`just metrics`) and **abtop** (`just monitor`) are optional host-side tools
+  (`scripts/bootstrap-global-harness.sh --with-cockpit`). Both read local session data with no OTEL required. Cost note:
   `abtop`'s optional session summaries shell out to `claude --print`, making a real API call — the
   only cockpit feature that spends tokens rather than observing local files.
 - **graphify** (`/graphify`, [Graphify-Labs/graphify](https://github.com/Graphify-Labs/graphify))
@@ -65,11 +65,11 @@ silent read-path rewriter/interceptor ([ADR-004](https://github.com/kaiverse-io/
   raw stdout JSON every 60s polluted CLI/TUI pipes; `codeburn` and `abtop` read session logs
   directly with no OTEL required. Add an OTLP collector endpoint in `.claude/settings.json` only
   when operating a multi-user telemetry backend.
+- **`ocr` (`just review-preview` / `/open-code-review-delegate`)** — SHA-256-pinned `alibaba/open-code-review` (`v1.14.17`, `Apache-2.0`) run in **delegation mode** (100% LLM-free on the OCR side) so `ocr` selects reviewable files and groups review rules while the active agent session performs semantic review with `T1` verification. Preinstalled in Layer 1 `runtime`, Layer 2 `devcontainer`, CI, and `scripts/bootstrap-global-harness.sh --with-cockpit`; see [ADR-016](https://github.com/kaiverse-io/chassis/blob/main/docs/decisions/adrs/adr-016-delegated-code-review-and-self-dogfooding.md).
 - **`/dev-coach`** (`.agents/skills/dev-coach/SKILL.md`) — deterministic coaching loop running
   `collect_signals.py` over `codeburn`, machine-local `~/.local/state/workflow-guard/friction.jsonl`
-  (written by `scripts/workflow_guard.py`), gitignored `.agents/memory/skill-runs.jsonl` (written
-  by `.claude/hooks/log-skill-run.sh`), git-tracked `.agents/memory/papercuts.md` and memory files,
-  `git log` / `gh pr list` delivery signals, `evals/dev/` ablations, and `ctx` hits. Proposes
+  (written by `scripts/workflow_guard.py`), git-tracked `.agents/memory/papercuts.md` and memory files,
+  `git log` / `gh pr list` delivery signals, and `ctx` hits. Proposes
   deterministic checks first, skill edits second, and `AGENTS.md` rules last — always asking
   before writing.
 
@@ -78,7 +78,7 @@ silent read-path rewriter/interceptor ([ADR-004](https://github.com/kaiverse-io/
 Stamped repositories split `.devcontainer/Dockerfile` into two stages:
 
 1. **Layer 1 (`runtime`):** headless `python:<version>-slim-bookworm` + pinned `uv`, `just`,
-   `gitleaks`, `opengrep`, `lychee`, and pre-baked `/opt/venv` (`uv sync --locked --no-install-project`).
+   `gitleaks`, `opengrep`, `lychee`, `ocr`, and pre-baked `/opt/venv` (`uv sync --locked --no-install-project`).
    No host mounts, no IDE cockpit. Built, scanned with Trivy (`HIGH,CRITICAL`, `exit-code: 1`),
    attested with SLSA build provenance (`actions/attest-build-provenance`), and published from `main` by
    `.github/workflows/runtime-image.yaml` (`ghcr.io/<owner>/<package>-runtime:latest` and

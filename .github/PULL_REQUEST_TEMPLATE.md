@@ -4,12 +4,13 @@
 
 ## Customer & Outcome
 
-- **Target Persona:** <!-- Which persona from OUTCOMES.md / docs/explanation/customers.md, or N/A (internal/chore/refactor) -->
-- **OUTCOMES.md KPI / Guardrail:** <!-- Which KPI or guardrail counter-metric this moves or protects, or N/A -->
+- **Target Persona:** <!-- Required on feat: PRs: exact Persona from docs/explanation/customers.md (N/A only on non-feat PRs) -->
+- **OUTCOMES.md KPI / Guardrail:** <!-- Required on feat: PRs: exact KPI or guardrail from OUTCOMES.md (N/A only on non-feat PRs) -->
 
 ## Verification & Safety
 
-- [ ] `just verify` (`just ci` + outcome checks) passed locally (or targeted checks noted)
-- [ ] For agent-authored PRs: fresh-context Blind Witness review (`APPROVE`) on final HEAD SHA, zero `Co-authored-by` trailers
-- [ ] Human approval gates preserved for destructive / external-spend actions (when applicable)
-- [ ] `docs/` updated if user-visible behavior changed
+- [ ] `just verify` (or targeted CI / `ci-remote` checks) passes on `HEAD` — describe observed result below
+- [ ] Agent-authored PRs include fresh-context Blind Witness reviewer (`APPROVE`) and reviewed commit SHA
+- [ ] Human approval gates, spend caps, and trust boundaries preserved (`CONSTITUTION.md`)
+- [ ] `docs/feature-map.md` and `ARCHITECTURE.md` updated if user-visible behavior changed
+- [ ] Zero `Co-authored-by` trailers in commit history

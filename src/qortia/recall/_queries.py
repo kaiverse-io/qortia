@@ -29,7 +29,14 @@ router = APIRouter()
 # ── Type-routed strategies ───────────────────────────────────
 
 
-async def _recall_decisions(body: RecallRequest, agent: AgentIdentity) -> list[RecallResult]:
+async def _recall_lexical_by_type(
+    body: RecallRequest,
+    agent: AgentIdentity,
+    *,
+    mem_type: str,
+    match_clause: str,
+    order_clause: str,
+) -> list[RecallResult]:
     if body.scope not in ("private", "all", "archive"):
         return []
     tier_clause = "AND tier = 'archive'" if body.scope == "archive" else "AND tier = 'active'"
@@ -43,13 +50,13 @@ async def _recall_decisions(body: RecallRequest, agent: AgentIdentity) -> list[R
                    ts_rank_cd(content_tsv, plainto_tsquery('simple', $1), {norm}) AS rank
             FROM hindsight_memories
             WHERE agent_id = $2
-              AND type = 'decision'
-              AND content_tsv @@ plainto_tsquery('simple', $1)
+              AND type = '{mem_type}'
+              AND {match_clause}
               {tier_clause}
               AND (expires_at IS NULL OR expires_at > now())
               AND (valid_until IS NULL OR valid_until > now())
               {entity_clause}
-            ORDER BY rank DESC, created_at DESC
+            ORDER BY {order_clause}
             LIMIT 10
         """,  # noqa: S608
             body.query,
@@ -57,6 +64,16 @@ async def _recall_decisions(body: RecallRequest, agent: AgentIdentity) -> list[R
             *entity_params,
         )
     return _sort_by_importance([_to_result(dict(r), "private") for r in rows])
+
+
+async def _recall_decisions(body: RecallRequest, agent: AgentIdentity) -> list[RecallResult]:
+    return await _recall_lexical_by_type(
+        body,
+        agent,
+        mem_type="decision",
+        match_clause="content_tsv @@ plainto_tsquery('simple', $1)",
+        order_clause="rank DESC, created_at DESC",
+    )
 
 
 async def _recall_lessons(body: RecallRequest, agent: AgentIdentity) -> list[RecallResult]:
@@ -94,39 +111,19 @@ async def _recall_lessons(body: RecallRequest, agent: AgentIdentity) -> list[Rec
 
 
 async def _recall_episodic(body: RecallRequest, agent: AgentIdentity) -> list[RecallResult]:
-    if body.scope not in ("private", "all", "archive"):
-        return []
-    tier_clause = "AND tier = 'archive'" if body.scope == "archive" else "AND tier = 'active'"
-    entity_clause, entity_params = _entity_filter_clause(body.entities, base_param=3)
-    async with tenant_transaction(get_main_pool(), agent.tenant_id, agent.agent_id) as conn:
-        norm = _bm25_normalization(body.query)
-        rows = await conn.fetch(
-            f"""
-            SELECT id, content, importance, created_at, recall_count, last_recalled_at,
-                   confidence_multiplier,
-                   ts_rank_cd(content_tsv, plainto_tsquery('simple', $1), {norm}) AS rank
-            FROM hindsight_memories
-            WHERE agent_id = $2
-              AND type = 'episodic'
-              AND (
-                content_tsv @@ plainto_tsquery('simple', $1)
-                OR created_at > now() - interval '7 days'
-              )
-              {tier_clause}
-              AND (expires_at IS NULL OR expires_at > now())
-              AND (valid_until IS NULL OR valid_until > now())
-              {entity_clause}
-            ORDER BY
-                CASE WHEN content_tsv @@ plainto_tsquery('simple', $1) THEN 0 ELSE 1 END,
-                rank DESC,
-                created_at DESC
-            LIMIT 10
-        """,  # noqa: S608
-            body.query,
-            agent.agent_id,
-            *entity_params,
-        )
-    return _sort_by_importance([_to_result(dict(r), "private") for r in rows])
+    return await _recall_lexical_by_type(
+        body,
+        agent,
+        mem_type="episodic",
+        match_clause=(
+            "(content_tsv @@ plainto_tsquery('simple', $1) "
+            "OR created_at > now() - interval '7 days')"
+        ),
+        order_clause=(
+            "CASE WHEN content_tsv @@ plainto_tsquery('simple', $1) THEN 0 ELSE 1 END, "
+            "rank DESC, created_at DESC"
+        ),
+    )
 
 
 async def _recall_short_term(body: RecallRequest, agent: AgentIdentity) -> list[RecallResult]:

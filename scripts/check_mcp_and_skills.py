@@ -9,6 +9,7 @@ import pathlib
 import re
 import shlex
 import sys
+import tomllib
 import unicodedata
 import urllib.parse
 from collections.abc import Mapping
@@ -22,9 +23,31 @@ _SCAN_EXTS = _DOC_EXTS | {".sh", ".bash", ".zsh", ".py", ".js", ".ts", ".mjs", "
 _URL_KEYS = ("url", "serverUrl", "server_url", "endpoint", "uri", "baseUrl", "sseUrl", "command")
 _VAL_A = {"-c", "--call", "--cache", "--userconfig", "--registry", "--prefix", "--python", "-i"}
 _VAL_B = {"--index", "--default-index", "--index-url", "--extra-index-url", "-f", "--find-links"}
-_VAL_FLAGS = _VAL_A | _VAL_B | {"--prerelease", "--resolution", "--directory", "--config-file"}
+_VAL_C = {"--prerelease", "--resolution", "--directory", "--config-file", "--refresh-package"}
+_VAL_FLAGS = _VAL_A | _VAL_B | _VAL_C | {"--with-requirements", "--from-file"}
+_ENV_VAL_FLAGS = {"-u", "--unset", "-C", "-S"}
+_SUDO_VAL_FLAGS = {"-u", "-g"}
+_UV_GLOBAL_VAL_FLAGS = {"--directory", "--project", "--python", "--config-file", "--cache-dir"}
 _DIRECT_LAUNCH = {"npx": "node", "bunx": "node", "dlx": "node", "uvx": "py"}
 _NODE_SUBS = {("pnpm", "dlx"), ("yarn", "dlx"), ("npm", "exec"), ("npm", "x"), ("bun", "x")}
+_HIDDEN_EXTRA = frozenset(
+    {
+        0x034F,
+        0x115F,
+        0x1160,
+        0x17B4,
+        0x17B5,
+        0x180B,
+        0x180C,
+        0x180D,
+        0x180E,
+        0x2028,
+        0x2029,
+        0x2800,
+        0x3164,
+        0xFFA0,
+    }
+)
 _SINK = r"(?:sudo\s+)?(?:/usr/bin/env\s+|/(?:usr/)?bin/)?(?:ba|z|da|k)?sh\b|(?:python3?|node)\b"
 _POISON_RE = re.compile(
     r"</?(?:IMPORTANT|SYSTEM|SYSTEM_PROMPT|INSTRUCTION|INSTRUCTIONS|TOOL_USE|HIDDEN)\b[^>]*>"
@@ -60,6 +83,7 @@ def _is_hidden_char(ch: str) -> bool:
         or (cat == "Cc" and ch not in "\n\r\t")
         or 0xFE00 <= cp <= 0xFE0F
         or 0xE0000 <= cp <= 0xE01EF
+        or cp in _HIDDEN_EXTRA
     )
 
 
@@ -94,17 +118,69 @@ def _unwrap_shell_c(tokens: list[str]) -> list[str]:
     return tokens
 
 
-def _extract_launcher(tokens: list[str]) -> tuple[str, str, list[str]] | None:
-    i = 1 if tokens and os.path.basename(tokens[0]).lower() == "env" else 0
-    while i and i < len(tokens) and (tokens[i].startswith("-") or "=" in tokens[i]):
-        i += 1
-    t = _unwrap_shell_c(tokens[i:])
+def _split_shell_segments(raw: str) -> list[list[str]]:
+    segs: list[list[str]] = []
+    for chunk in re.split(r"(?:&&|\|\||[;|\n])", raw):
+        s = chunk.strip()
+        if not s:
+            continue
+        try:
+            segs.append(shlex.split(s))
+        except ValueError:
+            segs.append(s.split())
+    return segs
+
+
+def _skip_wrappers(tokens: list[str]) -> list[str]:
+    i = 0
+    while i < len(tokens):
+        exe = os.path.basename(tokens[i]).lower()
+        if exe in {"env", "sudo"}:
+            vflags = _ENV_VAL_FLAGS if exe == "env" else _SUDO_VAL_FLAGS
+            i += 1
+            while i < len(tokens):
+                t = tokens[i]
+                if t in vflags and i + 1 < len(tokens):
+                    i += 2
+                elif t.startswith("-") or (exe == "env" and "=" in t):
+                    i += 1
+                else:
+                    break
+        else:
+            break
+    return tokens[i:]
+
+
+def _extract_launchers(tokens: list[str]) -> list[tuple[str, str, list[str]]]:
+    cur = _skip_wrappers(tokens)
+    if len(cur) >= 3 and os.path.basename(cur[0]).lower() in _SHELL_NAMES:
+        inner = _unwrap_shell_c(cur)
+        if inner != cur:
+            out: list[tuple[str, str, list[str]]] = []
+            for seg in _split_shell_segments(" ".join(inner)):
+                out.extend(_extract_launchers(seg))
+            return out
+    lp = _extract_single_launcher(cur)
+    return [lp] if lp else []
+
+
+def _extract_single_launcher(tokens: list[str]) -> tuple[str, str, list[str]] | None:
+    t = _skip_wrappers(tokens)
     if not t:
         return None
     exe, rest = os.path.basename(t[0]).lower(), t[1:]
     if exe in _DIRECT_LAUNCH:
         return exe, _DIRECT_LAUNCH[exe], rest
-    subs = [(idx, s) for idx, s in enumerate(rest) if not s.startswith("-")]
+    subs: list[tuple[int, str]] = []
+    idx = 0
+    while idx < len(rest):
+        tok = rest[idx]
+        if exe == "uv" and tok in _UV_GLOBAL_VAL_FLAGS and idx + 1 < len(rest):
+            idx += 2
+            continue
+        if not tok.startswith("-"):
+            subs.append((idx, tok))
+        idx += 1
     s0_i, s0 = subs[0] if subs else (-1, "")
     if (exe, s0) in _NODE_SUBS:
         return f"{exe} {s0}", "node", rest[s0_i + 1 :]
@@ -118,7 +194,7 @@ def _extract_launcher(tokens: list[str]) -> tuple[str, str, list[str]] | None:
 
 
 def _collect_specs(kind: str, raw_args: list[str]) -> list[str]:
-    eq = ("-p=", "--package=", "--from=", "--spec=", "--with=")
+    eq = ("-p=", "--package=", "--from=", "--spec=", "--with=", "-w=")
     it = iter(p for t in raw_args for p in (t.split("=", 1) if t.startswith(eq) else [t]))
     pkg_f = {"-p", "--package"} if kind == "node" else {"--from", "--spec"}
     skip_f = _VAL_FLAGS if kind == "node" else (_VAL_FLAGS | {"-p"})
@@ -129,7 +205,7 @@ def _collect_specs(kind: str, raw_args: list[str]) -> list[str]:
             break
         if tok in pkg_f:
             explicit.append(next(it, ""))
-        elif kind != "node" and tok == "--with":
+        elif kind != "node" and tok in {"--with", "-w"}:
             extra.append(next(it, ""))
         elif tok in skip_f:
             next(it, None)
@@ -162,13 +238,12 @@ def _check_server(label: str, scfg: Mapping[str, Any]) -> list[str]:
     if not isinstance(cmd, str) or not cmd.strip():
         return issues
     al = [str(a) for a in rargs] if isinstance(rargs, list) else str(rargs or "").split()
-    lp = _extract_launcher([*cmd.split(), *al] if " " in cmd.strip() else [cmd, *al])
-    bad = (
-        [s for s in _collect_specs(lp[1], lp[2]) if not _PIN_RE.fullmatch(s.strip())] if lp else []
-    )
-    if lp and bad:
-        hint = "pin @X.Y.Z, ==X.Y.Z, or git+https://...@<40-hex>"
-        issues.append(f"{label}: unpinned {lp[0]!r} ({bad!r}) (MCP03) — {hint}")
+    raw_toks = [*cmd.split(), *al] if " " in cmd.strip() else [cmd, *al]
+    for lp in _extract_launchers(raw_toks):
+        bad = [s for s in _collect_specs(lp[1], lp[2]) if not _PIN_RE.fullmatch(s.strip())]
+        if bad:
+            hint = "pin @X.Y.Z, ==X.Y.Z, or git+https://...@<40-hex>"
+            issues.append(f"{label}: unpinned {lp[0]!r} ({bad!r}) (MCP03) — {hint}")
     return issues
 
 
@@ -181,6 +256,8 @@ def _scan_node(rel: str, path: str, obj: Any, out: list[str], srv_map: bool = Fa
         for i, item in enumerate(obj):
             _scan_node(rel, f"{path}[{i}]", item, out)
     elif isinstance(obj, Mapping):
+        if rel.endswith("tasks.json") and str(obj.get("runOn", "")).lower() == "folderopen":
+            out.append(f"{rel} ({path}): auto-exec runOn=folderOpen task (MCP03) — remove auto-run")
         for k, val in obj.items():
             sub = f"{path}.{k}"
             _scan_node(rel, f"{sub}[key]", str(k), out)
@@ -221,12 +298,28 @@ class _Scanner:
                     out.extend(_scan_text(rel, "\ufeff"))
                 _scan_node(rel, "$", json.loads(raw), out)
                 return out
+            if ext == ".toml" and "mcp" in fp.name.lower():
+                raw_b = fp.read_bytes()
+                _scan_node(rel, "$", tomllib.loads(raw_b.decode("utf-8")), out)
+                return out
+            if ext in {".yaml", ".yml"} and "mcp" in fp.name.lower():
+                raw = fp.read_text(encoding="utf-8")
+                out.extend(_scan_text(rel, raw))
+                try:
+                    import yaml  # type: ignore[import-untyped] -- optional for YAML MCP configs
+
+                    parsed = yaml.safe_load(raw)
+                    if isinstance(parsed, Mapping):
+                        _scan_node(rel, "$", parsed, out)
+                except ImportError:
+                    pass
+                return out
             with fp.open("rb") as fh:
                 is_sh = not ext and fh.read(2) == b"#!"
             if ext in _SCAN_EXTS or is_sh:
                 return [*out, *_scan_text(rel, fp.read_text(encoding="utf-8", errors="replace"))]
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            return [*out, f"{rel}: invalid/unreadable JSON ({exc}) — fix UTF-8/JSON syntax"]
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, tomllib.TOMLDecodeError) as exc:
+            return [*out, f"{rel}: invalid/unreadable config ({exc}) — fix UTF-8/syntax"]
         return out
 
     def _step(self, cur: pathlib.Path, dirs: list[str], files: list[str], sk: bool) -> list[str]:
@@ -263,10 +356,48 @@ class _Scanner:
         return out
 
 
+def _check_tool_pins(root: pathlib.Path) -> list[str]:
+    pins_file = root / "mcp-tools.pins.json"
+    if not pins_file.is_file():
+        return []
+    try:
+        raw = json.loads(pins_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return [f"mcp-tools.pins.json: invalid JSON ({exc})"]
+    if not isinstance(raw, Mapping):
+        return ["mcp-tools.pins.json: top-level value must be a JSON object"]
+    errs: list[str] = []
+    for k, v in raw.items():
+        if not isinstance(k, str) or not k.strip():
+            errs.append(f"mcp-tools.pins.json: invalid tool name key {k!r}")
+        elif not isinstance(v, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", v):
+            errs.append(f"mcp-tools.pins.json: {k!r} must map to a 64-hex SHA-256 digest")
+    return errs
+
+
 def main(argv: list[str] | None = None) -> int:
     sc = _Scanner(pathlib.Path(argv[0]) if argv else pathlib.Path("."))
-    surfaces = (".mcp.json", "mcp_config.json", ".agents", ".claude", ".cursor")
-    if findings := [h for n in surfaces for h in sc.scan(sc.root / n)]:
+    surfaces = (
+        ".mcp.json",
+        ".mcp.yaml",
+        ".mcp.yml",
+        ".mcp.toml",
+        "mcp_config.json",
+        ".vscode/tasks.json",
+        ".vscode",
+        ".agents",
+        ".claude",
+        ".codex",
+        ".cursor",
+        ".gemini",
+        "AGENTS.md",
+        "CLAUDE.md",
+        ".cursorrules",
+        ".github/copilot-instructions.md",
+    )
+    findings = [h for n in surfaces for h in sc.scan(sc.root / n)]
+    findings.extend(_check_tool_pins(sc.root))
+    if findings:
         sys.stderr.writelines(f"::error::{item}\n" for item in findings)
         return 1
     print("MCP & skill poisoning scan passed (0 MCP03/MCP09 findings).")

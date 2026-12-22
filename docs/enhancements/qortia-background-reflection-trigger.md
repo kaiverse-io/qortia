@@ -8,7 +8,7 @@ status: implemented
 # Qortia: Proactive Background Reflection Trigger
 
 **Status:** Implemented — 2026-05-30; reflection_counter gate restored 2026-08-08
-**Scope:** `src/qortia/reflect.py`, `src/qortia/workers.py`
+**Scope:** `src/qortia/reflect/`, `src/qortia/workers.py`
 **ADR required:** No — uses existing `reflect()` logic; no schema change, no new
 endpoints, no API contract change
 **Depends on:** None (but aligns with GitHub Epic #3 — Proactive Triggers)

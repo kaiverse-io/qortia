@@ -1,10 +1,11 @@
-_commit: v0.28.0
+_commit: v0.29.0
 _src_path: https://github.com/kaiverse-io/chassis.git
 author_email: ''
 author_name: kaiverse.io
 codeowners_handle: kaiverse-io/founders
 coverage_fail_under: 90
 description: Portable memory layer for AI agents
+enable_agent_firewall: false
 enable_docker_outside_of_docker: true
 enable_release_automation: false
 github_owner: kaiverse-io
@@ -13,8 +14,7 @@ has_cli: false
 has_runtime_agent: false
 include_docs_drafter: false
 include_iac: false
-include_likec4: false
-include_ts: false
+include_long_horizon_plans: false
 license: Apache-2.0
 project_name: Qortia
 python_package_name: qortia

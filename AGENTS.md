@@ -39,7 +39,7 @@ Portable memory layer for AI agents (standalone FastAPI + Postgres/pgvector).
 ## Workflow & memory
 
 - **Inner loop**: `just test-fast <paths>` + `uv run ruff check <paths>` + `just preflight` (<1s local static gate).
-- **Pre-handoff**: `just verify` (or `just ci-remote` on cloud runners). Never claim done on red/cancelled CI; keep large scratch files out of `/tmp`.
+- **Pre-handoff**: `just verify` (or `just ci-remote` on cloud runners). Create PRs via `gh pr create --body-file` matching `.github/PULL_REQUEST_TEMPLATE.md` (`## Summary`, `## Customer & Outcome`, `## Verification & Safety`); never claim done on red/cancelled CI.
 - `.agents/memory/` is git-tracked and **public** (`just:_ci-memory`): project lessons only (`MEMORY.md` index; never personal context or secrets). Log friction to `.agents/memory/papercuts.md` for `/dev-coach` to encode into deterministic checks.
 
 <!-- cockpit-section:start (kept in sync with chassis's own root AGENTS.md — see justfile ci-lint) -->

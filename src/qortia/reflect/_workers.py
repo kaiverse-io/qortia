@@ -43,41 +43,42 @@ async def run_archival_task() -> None:
         await _purge_expired_short_term_memories()
 
 
-async def _archive_old_episodic_memories() -> None:
+async def _run_maintenance_sql(sql: str, *, ok_event: str, err_event: str) -> None:
     try:
         async with get_main_pool().acquire() as conn:
-            result = await conn.execute(
-                """
-                UPDATE hindsight_memories
-                SET tier = 'archive'
-                WHERE type = 'episodic'
-                  AND tier = 'active'
-                  AND created_at < now() - interval '30 days'
-                  AND importance < 0.4
-                  AND recall_count < 3
-                """
-            )
-            archived = int(result.split()[-1])
-            if archived > 0:
-                logger.info({"event": "memories_archived", "count": archived})
-    except Exception as exc:
-        logger.warning({"event": "archival_task_failed", "error": str(exc)})
+            result = await conn.execute(sql)
+            count = int(result.split()[-1])
+            if count > 0:
+                logger.info({"event": ok_event, "count": count})
+    except Exception as exc:  # noqa: BLE001 -- background maintenance task must log and continue
+        logger.warning({"event": err_event, "error": str(exc)})
+
+
+async def _archive_old_episodic_memories() -> None:
+    await _run_maintenance_sql(
+        """
+        UPDATE hindsight_memories
+        SET tier = 'archive'
+        WHERE type = 'episodic'
+          AND tier = 'active'
+          AND created_at < now() - interval '30 days'
+          AND importance < 0.4
+          AND recall_count < 3
+        """,
+        ok_event="memories_archived",
+        err_event="archival_task_failed",
+    )
 
 
 async def _purge_expired_short_term_memories() -> None:
-    try:
-        async with get_main_pool().acquire() as conn:
-            result = await conn.execute(
-                """
-                DELETE FROM hindsight_memories
-                WHERE type = 'short_term' AND expires_at < now()
-                """
-            )
-            purged = int(result.split()[-1])
-            if purged > 0:
-                logger.info({"event": "short_term_memories_purged", "count": purged})
-    except Exception as exc:
-        logger.warning({"event": "short_term_purge_failed", "error": str(exc)})
+    await _run_maintenance_sql(
+        """
+        DELETE FROM hindsight_memories
+        WHERE type = 'short_term' AND expires_at < now()
+        """,
+        ok_event="short_term_memories_purged",
+        err_event="short_term_purge_failed",
+    )
 
 
 # ── Embedding worker ─────────────────────────────────────────
@@ -93,10 +94,9 @@ async def run_embedding_worker() -> None:
 async def _process_embedding_batch() -> None:
     # Step 1: claim rows outside a long-held transaction
     rows: list[dict] = []  # type: ignore[type-arg]
-    async with get_main_pool().acquire() as conn:
-        async with conn.transaction():
-            hindsight = await conn.fetch(
-                """
+    async with get_main_pool().acquire() as conn, conn.transaction():
+        hindsight = await conn.fetch(
+            """
                 SELECT id, tenant_id, agent_id, content AS text_to_embed, lang,
                        'hindsight_memories' AS tbl
                 FROM hindsight_memories
@@ -105,11 +105,11 @@ async def _process_embedding_batch() -> None:
                 LIMIT $1
                 FOR UPDATE SKIP LOCKED
             """,
-                EMBEDDING_BATCH_SIZE,
-            )
+            EMBEDDING_BATCH_SIZE,
+        )
 
-            org_mem = await conn.fetch(
-                """
+        org_mem = await conn.fetch(
+            """
                 SELECT id, tenant_id, content AS text_to_embed, lang, 'org_memory' AS tbl
                 FROM org_memory
                 WHERE embedding IS NULL AND embedding_attempts < 3
@@ -117,11 +117,11 @@ async def _process_embedding_batch() -> None:
                 LIMIT $1
                 FOR UPDATE SKIP LOCKED
             """,
-                EMBEDDING_BATCH_SIZE,
-            )
+            EMBEDDING_BATCH_SIZE,
+        )
 
-            org_know = await conn.fetch(
-                """
+        org_know = await conn.fetch(
+            """
                 SELECT id, tenant_id, index_summary AS text_to_embed, lang, 'org_knowledge' AS tbl
                 FROM org_knowledge
                 WHERE embedding IS NULL AND embedding_attempts < 3
@@ -129,11 +129,11 @@ async def _process_embedding_batch() -> None:
                 LIMIT $1
                 FOR UPDATE SKIP LOCKED
             """,
-                EMBEDDING_BATCH_SIZE,
-            )
+            EMBEDDING_BATCH_SIZE,
+        )
 
-            entities = await conn.fetch(
-                """
+        entities = await conn.fetch(
+            """
                 SELECT id, tenant_id, entity_text AS text_to_embed, 'qortia_entities' AS tbl
                 FROM qortia_entities
                 WHERE embedding IS NULL AND embedding_attempts < 3
@@ -141,12 +141,10 @@ async def _process_embedding_batch() -> None:
                 LIMIT $1
                 FOR UPDATE SKIP LOCKED
             """,
-                EMBEDDING_BATCH_SIZE,
-            )
+            EMBEDDING_BATCH_SIZE,
+        )
 
-            rows = [
-                dict(r) for r in list(hindsight) + list(org_mem) + list(org_know) + list(entities)
-            ]
+        rows = [dict(r) for r in list(hindsight) + list(org_mem) + list(org_know) + list(entities)]
 
     # Group by tenant_id (standalone: one configured LiteLLM key; batch stays per-tenant)
     from collections import defaultdict
@@ -158,12 +156,11 @@ async def _process_embedding_batch() -> None:
     for tenant_id_str, tenant_rows in rows_by_tenant.items():
         try:
             litellm_key = await get_litellm_key(tenant_id_str)
-        except Exception as exc:
-            logger.error(
+        except Exception:
+            logger.exception(
                 {
                     "event": "embedding_key_fetch_failed",
                     "tenant_id": tenant_id_str,
-                    "error": str(exc),
                 }
             )
             continue
@@ -212,7 +209,7 @@ async def _embed_single_row(row: dict, litellm_key: str) -> None:  # type: ignor
                 await _maybe_dedup_memory(
                     row["id"], embedding, row["tenant_id"], row["agent_id"], row["type"]
                 )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- isolate per-row embedding failure in worker
         async with get_main_pool().acquire() as conn:
             await conn.execute(
                 f"UPDATE {row['tbl']} SET embedding_attempts = embedding_attempts + 1 "  # noqa: S608
@@ -268,7 +265,7 @@ async def _trigger_idle_reflections() -> None:
             )
         for row in rows:
             await _reflect_agent(UUID(str(row["agent_id"])), UUID(str(row["tenant_id"])))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- idle trigger loop must log and continue
         logger.warning({"event": "idle_reflection_trigger_failed", "error": str(exc)})
 
 
@@ -357,7 +354,7 @@ async def _reflect_agent(agent_id: UUID, tenant_id: UUID) -> None:
             if r["action"] in ("CREATE", "UPDATE"):
                 try:
                     new_embeddings[i] = await _get_embedding(r["content"], litellm_key)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 -- fallback to None embedding on API failure
                     logger.warning({"event": "reflect_embed_failed", "error": str(exc)})
                     new_embeddings[i] = None
 
@@ -371,7 +368,7 @@ async def _reflect_agent(agent_id: UUID, tenant_id: UUID) -> None:
             clearance_order=clearance_order,
             agent_division=agent_division,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- reflection task logs and retries next cycle
         logger.warning(
             {
                 "event": "background_reflect_failed",

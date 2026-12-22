@@ -27,9 +27,17 @@ def _parse_headers(text: str) -> dict[str, str]:
     return headers
 
 
+def _clean_mmd(text: str) -> str:
+    return re.sub(r"[\r\n]+|-->|:", " ", text).strip()
+
+
+def _clean_state(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_]", "_", text.strip())
+
+
 def compile_fsm_mermaid(spec: dict[str, object]) -> str:
-    """deterministically compile a JSON FSM spec into Mermaid stateDiagram-v2."""
-    initial = str(spec.get("initial") or "")
+    """Deterministically compile a JSON FSM spec into Mermaid stateDiagram-v2."""
+    initial = _clean_state(str(spec.get("initial") or ""))
     lines = ["stateDiagram-v2"]
     if initial:
         lines.append(f"    [*] --> {initial}")
@@ -38,10 +46,10 @@ def compile_fsm_mermaid(spec: dict[str, object]) -> str:
         for item in raw_transitions:
             if not isinstance(item, dict):
                 continue
-            src = str(item.get("from") or "")
-            dst = str(item.get("to") or "")
-            action = str(item.get("action") or "").strip()
-            guard = str(item.get("guard") or "").strip()
+            src = _clean_state(str(item.get("from") or ""))
+            dst = _clean_state(str(item.get("to") or ""))
+            action = _clean_mmd(str(item.get("action") or ""))
+            guard = _clean_mmd(str(item.get("guard") or ""))
             if not src or not dst:
                 continue
             label = f"{action} [{guard}]" if (action and guard) else (action or guard)
@@ -50,7 +58,7 @@ def compile_fsm_mermaid(spec: dict[str, object]) -> str:
     terminals = spec.get("terminal")
     if isinstance(terminals, list):
         for term in terminals:
-            lines.append(f"    {term} --> [*]")
+            lines.append(f"    {_clean_state(str(term))} --> [*]")
     return "\n".join(lines) + "\n"
 
 
@@ -58,8 +66,10 @@ def _check_git_sync(root: Path, model_rel: str, sync_commit: str, covers: list[s
     if not _SHA_RE.match(sync_commit):
         return [f"{model_rel}: invalid sync_commit {sync_commit!r} (expected 7-40 hex git SHA)"]
     git_exe = shutil.which("git")
-    if not git_exe or not (root / ".git").exists():
-        return []
+    if not git_exe:
+        return [f"{model_rel}: git is required to verify sync_commit {sync_commit}"]
+    if not (root / ".git").exists():
+        return [f"{model_rel}: missing .git repository; cannot verify sync_commit {sync_commit}"]
     cat = subprocess.run(  # noqa: S603 -- git resolved via shutil.which
         [git_exe, "-C", str(root), "cat-file", "-t", sync_commit],
         capture_output=True,
@@ -68,14 +78,34 @@ def _check_git_sync(root: Path, model_rel: str, sync_commit: str, covers: list[s
     )
     if cat.returncode != 0 or cat.stdout.strip() != "commit":
         return [f"{model_rel}: sync_commit {sync_commit} does not exist in git history"]
+    anc = subprocess.run(  # noqa: S603 -- git resolved via shutil.which
+        [git_exe, "-C", str(root), "merge-base", "--is-ancestor", sync_commit, "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if anc.returncode != 0:
+        return [f"{model_rel}: sync_commit {sync_commit} is not an ancestor of HEAD"]
     diff = subprocess.run(  # noqa: S603 -- git resolved via shutil.which
         [git_exe, "-C", str(root), "diff", "--name-only", sync_commit, "--", *covers],
         capture_output=True,
         text=True,
         check=False,
     )
-    if diff.returncode == 0 and diff.stdout.strip():
-        drifted = ", ".join(diff.stdout.strip().splitlines())
+    untracked = subprocess.run(  # noqa: S603 -- git resolved via shutil.which
+        [git_exe, "-C", str(root), "ls-files", "--others", "--exclude-standard", "--", *covers],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    drifted_list = sorted(
+        {
+            *(diff.stdout.strip().splitlines() if diff.returncode == 0 else ()),
+            *(untracked.stdout.strip().splitlines() if untracked.returncode == 0 else ()),
+        }
+    )
+    if drifted_list:
+        drifted = ", ".join(drifted_list)
         return [
             f"{model_rel}: covered code changed since sync_commit {sync_commit} ({drifted}) — "
             "re-verify the model (including able-to-fail mutation check) and advance sync_commit"
@@ -128,9 +158,22 @@ def _check_one_model(root: Path, mpath: Path, *, write_charts: bool) -> list[str
         if mpath.suffix == ".tla" and not mpath.with_suffix(".cfg").is_file():
             cfg_name = mpath.with_suffix(".cfg").name
             errors.append(f"{rel}: TLA+ model requires sibling {cfg_name}")
+        if mpath.suffix == ".qnt" and (quint_exe := shutil.which("quint")):
+            qres = subprocess.run(  # noqa: S603 -- quint resolved via shutil.which
+                [quint_exe, "typecheck", str(mpath)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if qres.returncode != 0:
+                detail = (qres.stderr.strip() or qres.stdout.strip()).splitlines()[:3]
+                errors.append(f"{rel}: quint typecheck failed: {' | '.join(detail)}")
     if not covers:
         errors.append(f"{rel}: missing `covers:` declaration naming guarded src/ paths")
         return errors
+    code_prefixes = ("src/", "scripts/", "infra/", "tests/")
+    if not any(c.startswith(code_prefixes) for c in covers):
+        errors.append(f"{rel}: `covers:` must include at least one code path under {code_prefixes}")
     errors.extend(
         f"{rel}: covered path {c!r} does not exist" for c in covers if not (root / c).exists()
     )

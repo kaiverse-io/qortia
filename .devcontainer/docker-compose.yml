@@ -1,5 +1,3 @@
-# Dev environment for Qortia.
-# Add project-specific services (databases, queues, etc.) below the app service.
 services:
   app:
     build:
@@ -7,45 +5,44 @@ services:
       dockerfile: .devcontainer/Dockerfile
       target: devcontainer
     command: sleep infinity
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     volumes:
-      # Mounts just this project's own root, not a shared parent folder — a sibling
-      # project mounted alongside it would be reachable from inside this container
-      # with no isolation, the same class of leak ADR-003 fixes for settings.json.
-      # Hardcoded literal, matching workspaceFolder in devcontainer.json. It can't be
-      # ${localWorkspaceFolderBasename}: that variable is substituted only in
-      # devcontainer.json — Docker Compose resolves ${...} from its own environment,
-      # where it's unset, so it silently becomes "" and the workspace mounts at bare
-      # /workspaces while VS Code opens /workspaces/<name> ("workspace doesn't exist").
       - ..:/workspaces/qortia:cached
-      # Layer 3 — cache volumes (fast rebuilds, never committed)
       - uv-cache:/home/vscode/.cache/uv
       - precommit-cache:/home/vscode/.cache/pre-commit
-      # Claude Code session transcripts deliberately have NO separate mount here —
-      # they fall through to the devcontainer.json ~/.claude bind mount like
-      # everything else under ~/.claude. A prior version nested a named Docker
-      # volume at .claude/projects, reasoning the parent bind mount isn't durable
-      # on remote/cloud devcontainers. In practice that volume lives on the local
-      # Docker Desktop VM's own disk, not the host machine's disk — so on a local
-      # devcontainer it made session history LESS durable (a rebuild that
-      # recreates the volume, e.g. after a devcontainer.json features change,
-      # silently orphans every prior session with no host-side trace). Revisit
-      # only for a project that actually runs on a remote/cloud devcontainer.
-
     environment:
-      UV_LINK_MODE: copy   # volumes are on different filesystems in Docker
+      UV_LINK_MODE: copy
+      DOCKER_HOST: tcp://docker-proxy:2375
+    depends_on:
+      - docker-proxy
 
-# ── Project-specific services (add here) ─────────────────────────────────────
-# Example:
-#   db:
-#     image: postgres:16
-#     environment:
-#       POSTGRES_USER: qortia
-#       POSTGRES_PASSWORD: localdev
-#       POSTGRES_DB: qortia
-#     volumes:
-#       - pgdata:/var/lib/postgresql/data
+  docker-proxy:
+    image: ghcr.io/tecnativa/docker-socket-proxy:v0.6.0
+    read_only: true
+    tmpfs:
+      - /run
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      CONTAINERS: 1
+      IMAGES: 1
+      INFO: 1
+      NETWORKS: 1
+      VOLUMES: 1
+      POST: 0
+      BUILD: 0
+      EXEC: 0
+      SWARM: 0
+      AUTH: 0
+      SECRETS: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
 
-# ── Cache volumes (Layer 3) ───────────────────────────────────────────────────
 volumes:
   uv-cache:
   precommit-cache:
